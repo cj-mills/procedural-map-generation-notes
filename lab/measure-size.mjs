@@ -22,6 +22,17 @@ const here = import.meta.dirname;
 const LIMIT = 50 * 1024;
 const run = (cmd, args) => execFileSync(cmd, args, { cwd: here, stdio: ['ignore', 'pipe', 'inherit'] }).toString();
 const version = (cmd) => run(cmd, ['--version']).trim().split('\n')[0];
+const installedVersion = (cmd) => { try { return version(cmd).split(' ')[1]; } catch { return undefined; } };
+
+const wasmBindgenVersions = {
+  'lab/Cargo.lock': readFileSync(join(here, 'Cargo.lock'), 'utf8').match(/name = "wasm-bindgen"\r?\nversion = "([^"]+)"/)?.[1],
+  'mise.toml': readFileSync(join(here, '..', 'mise.toml'), 'utf8').match(/"github:wasm-bindgen\/wasm-bindgen" = "([^"]+)"/)?.[1],
+  'the installed CLI': installedVersion('wasm-bindgen'),
+};
+if (new Set(Object.values(wasmBindgenVersions)).size !== 1 || Object.values(wasmBindgenVersions).includes(undefined)) {
+  const found = Object.entries(wasmBindgenVersions).map(([where, v]) => `${where}: ${v ?? 'not found'}`).join(', ');
+  throw new Error(`wasm-bindgen refuses a module built by another version, so the crate in lab/Cargo.lock, the CLI pinned in mise.toml and the installed CLI must match (${found})`);
+}
 
 // The compiler writes source paths into the module for its panic messages. Paths under the home
 // directory and this checkout are rewritten, so the published file names no account and no folder
