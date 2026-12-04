@@ -1,12 +1,3 @@
-//! The walk through a level: where the walker is, the route so far, what they have seen and
-//! which caches they have found. One set of rules for the page, the command line and the
-//! checks, so a recipe and a list of moves give the same walk everywhere.
-//!
-//! The talk has no walk; these rules are our own.
-//!
-//! A level with a locked door (`analyze::lock`) has two goals: the door can't be walked through,
-//! and blocks the view as a wall does, until the walker has stepped on the key.
-
 use crate::generate::line;
 use crate::grid::*;
 use crate::{level, Build};
@@ -24,7 +15,6 @@ pub const MOVES: [u8; 4] = *b"LRUD";
 pub struct Walk {
     g: Grid,
     exit: usize,
-    /// The locked door, while it is closed: it opens once the walker has the key.
     door: Option<usize>,
     key: Option<usize>,
     /// Whether the walker has stepped on the key.
@@ -80,16 +70,9 @@ impl Walk {
         self.look();
         true
     }
-    /// Whether a tile can be walked on now: a closed door can't, and blocks the view as a wall does.
     fn open(&self, x: i32, y: i32) -> bool {
         walkable(self.g.get(x, y)) && (self.has_key || self.door != Some(self.g.idx(x, y)))
     }
-    /// The field of view. A tile is in view when it is within `SIGHT` of the walker in a
-    /// straight line and every tile between them, on the line from the walker to it, can be
-    /// walked on. A tile that can't be walked on is also in view when it touches, corners
-    /// included, a tile in view that can: without that, a corridor's walls show only in
-    /// patches, where the line to them happens to stay in the corridor. A tile that was in view
-    /// stays remembered.
     fn look(&mut self) {
         for s in &mut self.seen {
             *s = (*s).min(REMEMBERED);

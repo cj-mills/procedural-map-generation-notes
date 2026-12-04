@@ -1,10 +1,7 @@
-//! The published JSON Schema for recipes, written from the core's `STAGES` table and `docs`.
-
 use crate::docs;
 use map_lab_core::recipe::{push_decimal, Param, FORMAT, HEIGHT, MAX_SEED, MAX_SIDE, MIN_SIDE, STAGES, WIDTH};
 use map_lab_core::report::{list, string, Obj};
 
-/// A parameter's decimal as the recipe writes it: `0.1`, not the `f32`'s digits as an `f64`.
 fn decimal(x: f32) -> String {
     let mut s = String::new();
     push_decimal(&mut s, x);

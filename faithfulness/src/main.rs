@@ -1,24 +1,3 @@
-//! The faithfulness check's harness. Each of the talk's 22 demos is compiled from its own source,
-//! unchanged, read in place from `WOLVERSON_REPO` with `include!`. Two names it uses are
-//! replaced in its module, so it runs without a window and from a seed we choose:
-//!
-//! - `run`, which in the talk's backend opens a window and steps through the frames on Enter
-//!   (`backend/src/lib.rs:140-155`), here calls the demo's `setup` and `build` and keeps the
-//!   frames;
-//! - `RandomNumberGenerator::new`, seeded from entropy in the library, here seeded from the run's
-//!   seed; and `FastNoise::seeded`, whose literal seeds (2, 0..50, 4, 48) are mixed with the
-//!   run's seed so noise demos vary over seeds as the rest do.
-//!
-//! Everything else is the talk's code and its library at the talk's versions. The last frame of
-//! each run is converted to the core's tiles and measured with the core's own trait code, so the
-//! two sides are measured the same way.
-//!
-//!   wolverson-harness measure [--seeds 0..200] [--timeout 10] [--jobs 8] --out FILE
-//!   wolverson-harness one <demo> <seed>      one run, as the line `measure` reads
-//!   wolverson-harness map <demo> <seed>      one run's last frame, in the core's glyphs
-//!   wolverson-harness checks [--seeds 0..200] --out FILE
-//!                                            what four demos do that reading them leaves open
-
 use map_lab_core::grid::*;
 use map_lab_core::report::{self, string, Row};
 use map_lab_core::traits::{self, GUARD_HIT, PREFAB_NO_PLACE, EXIT_UNREACHABLE};
@@ -49,7 +28,6 @@ pub mod shim {
         MADE.with(|c| c.set(0));
     }
 
-    /// SplitMix64's finaliser over the run's seed and a stream number.
     fn mix(stream: u64) -> u64 {
         let mut z = SEED.with(|c| c.get()).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ stream.wrapping_add(0x632B_E59B_D9B4_E019);
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -57,7 +35,6 @@ pub mod shim {
         z ^ (z >> 31)
     }
 
-    /// Replaces the backend's `run`: build the frames, keep them, open no window.
     pub fn run(mut gen: Box<dyn MapGen>) -> BError {
         gen.setup();
         let frames = gen.build();
@@ -69,8 +46,6 @@ pub mod shim {
         FRAMES.with(|f| std::mem::take(&mut *f.borrow_mut()))
     }
 
-    /// The library's generator, seeded from the run's seed instead of from entropy. Every method
-    /// is the library's, reached through `Deref`.
     pub struct RandomNumberGenerator(bracket_lib::prelude::RandomNumberGenerator);
 
     impl RandomNumberGenerator {
@@ -96,7 +71,6 @@ pub mod shim {
         }
     }
 
-    /// `FastNoise::seeded` with the demo's literal seed mixed with the run's seed.
     pub struct FastNoise;
 
     impl FastNoise {
@@ -149,19 +123,11 @@ demos! {
     c21 = "c21-hot-rooms",
 }
 
-/// How a demo's last frame reads as tiles.
 #[derive(Clone, Copy, PartialEq)]
 enum Reading {
-    /// `#` open, `.` solid (the backend's own rule, `backend/src/lib.rs:47-68`); `@`, `>` and `*`
-    /// are open tiles carrying the start, the exit and the path; `$` treasure, `^` trap; `!`, the
-    /// marker the demos put on a desired start or exit point, solid.
     Dungeon,
-    /// c08a's last frame, labeled "Voronoi Boundary Walls": `#` marks the boundaries, read as
-    /// walls as the label says; `.` is open; the outer ring, which the demo resets, is wall.
     Voronoi,
-    /// c10: every tile `#`, the noise in its color.
     Height,
-    /// c11 to c13: `~` water, `;` grass, `^` mountain.
     Terrain,
 }
 
@@ -181,7 +147,6 @@ const READINGS: [&str; 4] = [
     "~ water, ; grass, ^ mountain; for c11 and c12 the field is recovered from each tile's color",
 ];
 
-/// Known differences between our version and the talk's, beside the random number generator.
 fn differences(id: &str) -> &'static str {
     match id {
         "c06-dla-attractor" | "c07-dla-symmetry" => "Our line to the center is the standard error-accumulating Bresenham; the library's octant-based one can break ties the other way.",
@@ -201,7 +166,6 @@ struct Run {
     exit: Option<usize>,
     field: Vec<f32>,
     rooms: Option<u32>,
-    /// Steps on the talk's own drawn path, when it drew one.
     drawn_path: Option<u32>,
 }
 
@@ -274,13 +238,12 @@ fn convert(id: &str, frames: &[(backend::Map, String)]) -> Run {
         "c02-bsprooms" => Some(count("Add Room")),
         _ => None,
     };
-    // The talk marks its A* path's tiles `*`, then the start and exit over its two ends.
     let drawn_path = (start.is_some() && exit.is_some() && stars > 0).then_some(stars + 1);
     Run { grid: g, start, exit, field, rooms, drawn_path }
 }
 
 fn one(id: &str, seed: u64) -> (Row, Option<(u32, u32)>, Run) {
-    let (_, f) = DEMOS.iter().find(|(d, _)| *d == id).unwrap_or_else(|| panic!("no demo {id}"));
+    let (_, f) = DEMOS.iter().find(|(d, _)| *d == id).unwrap_or_else(|| panic!("no demo {}", id));
     shim::set_seed(seed);
     let frames = f();
     let run = convert(id, &frames);
@@ -334,7 +297,6 @@ fn flag<'a>(a: &'a [String], name: &str) -> Option<&'a str> {
     a.iter().position(|x| x == name).and_then(|i| a.get(i + 1)).map(String::as_str)
 }
 
-/// One child process per run, so a run that never ends (c14, c15) can be stopped.
 fn measure(a: &[String]) {
     let (from, to) = flag(a, "--seeds").map_or((0, 200), |s| {
         let (x, y) = s.split_once("..").expect("--seeds FROM..TO");
@@ -375,7 +337,6 @@ fn measure(a: &[String]) {
                     let astar = f[3].split_once(',').map(|(x, y)| (x.parse().unwrap(), y.parse().unwrap()));
                     (Row { seed, values, failures: f[2].parse().unwrap() }, astar, false)
                 } else {
-                    // Didn't finish within the timeout: in c14 and c15, the prefab loop with no place to stop.
                     let mut f = GUARD_HIT;
                     if id == "c14-not-a-trap" || id == "c15-still-not-a-trap" {
                         f |= PREFAB_NO_PLACE;
@@ -406,9 +367,6 @@ fn measure(a: &[String]) {
         if !astar.is_empty() {
             let longer = astar.iter().filter(|(d, s)| d > s).count();
             let extra_steps: u32 = astar.iter().map(|(d, s)| d - s).sum();
-            // The talk's drawn A* path against the shortest walk on the same last frame: the seeds where
-            // it is longer, of the seeds that drew one, and the extra steps averaged over all of those.
-            // Numbers, because the page states the first (page/lib.mjs, value(), `c18.astar.longer`).
             extra.push((
                 "astarVsShortest",
                 format!(
@@ -434,16 +392,6 @@ fn measure(a: &[String]) {
     eprintln!("{} runs in {:.1}s", work.len(), started.elapsed().as_secs_f64());
 }
 
-/// What four of the talk's demos do, where reading the code leaves it open or depends on the
-/// library: counted from each demo's own frames over the seeds, and from the library asked
-/// directly. The page's table of where the talk and its code differ states these.
-///
-/// - c21 tests a room with the library's `point_in_rect` after adding a row to it
-///   (`c21-hot-rooms/src/main.rs:132-141`) and draws it with the library's `for_each`. Which
-///   tiles each covers is the library's to say.
-/// - c05 starts a particle on any tile, open ones included (`c05-dla/src/main.rs:49-55`).
-/// - c03's pass leaves out the map's outer ring (`c03-cellular/src/main.rs:58-59`).
-/// - c12 mixes 3 octaves at a gain of 0.005 (`c12-noisezoom/src/main.rs:61-62`).
 fn checks(a: &[String]) {
     use backend::{a_star_search, to_cp437, FractalType, NoiseType, Point, Rect, GRAY, HEIGHT, RGB, WIDTH, YELLOW};
     let (from, to) = flag(a, "--seeds").map_or((0, 200), |s| {
@@ -453,13 +401,11 @@ fn checks(a: &[String]) {
     let out = flag(a, "--out").expect("--out FILE");
     let xy = |i: usize| ((i % WIDTH) as i32, (i / WIDTH) as i32);
 
-    // The library's rectangle, asked directly: 2 wide and 2 high, at (1, 1).
     let r = Rect::with_size(1, 1, 2, 2);
     let mut drawn = 0;
     r.for_each(|_| drawn += 1);
     let inside = (0..6).flat_map(|y| (0..6).map(move |x| Point::new(x, y))).filter(|p| r.point_in_rect(*p)).count();
 
-    // c21: the rooms its last frame highlights, against the tiles its route steps on.
     let (yellow, gray) = (RGB::named(YELLOW), RGB::named(GRAY));
     let (mut rooms, mut highlighted, mut crossed, mut crossed_gray, mut crossed_gray_seeds) = (0, 0, 0, 0, 0);
     let (mut not_last_column_rule, mut last_row_only, mut last_row_only_seeds) = (0, 0, 0);
@@ -468,10 +414,8 @@ fn checks(a: &[String]) {
         let frames = c21::frames();
         let (map, _) = frames.last().unwrap();
         let find = |c: char| map.tiles.iter().position(|t| t.0 == to_cp437(c));
-        // The demo's own call, made again on its last frame: the glyphs are as they were when it ran.
         let path = a_star_search(find('@').expect("a start"), find('>').expect("an exit"), map);
         let steps: Vec<(i32, i32)> = path.steps.iter().map(|&i| xy(i)).collect();
-        // A room is a block of yellow or gray tiles: rooms never touch, and corridors keep another color.
         let colored = |i: usize| map.tiles[i].1 == yellow || map.tiles[i].1 == gray;
         let mut seen = vec![false; WIDTH * HEIGHT];
         let (mut gray_here, mut row_here) = (0, 0);
@@ -503,15 +447,13 @@ fn checks(a: &[String]) {
                 }
             }
             let any = |xb: i32, yb: i32| steps.iter().any(|&(x, y)| x >= x1 && x <= xb && y >= y1 && y <= yb);
-            let whole = any(x2, y2); // a step on any tile the room is drawn on
+            let whole = any(x2, y2);
             rooms += 1;
             highlighted += hot as u32;
             crossed += whole as u32;
             crossed_gray += (whole && !hot) as u32;
             gray_here += (whole && !hot) as u32;
-            // The rule the counts point to: a step on any of its tiles but those of its last column.
             not_last_column_rule += (hot != any(x2 - 1, y2)) as u32;
-            // Highlighted by steps on its last row alone: what the added row is for.
             last_row_only += (hot && !any(x2 - 1, y2 - 1)) as u32;
             row_here += (hot && !any(x2 - 1, y2 - 1)) as u32;
         }
@@ -519,7 +461,6 @@ fn checks(a: &[String]) {
         last_row_only_seeds += (row_here > 0) as u32;
     }
 
-    // c05: a particle a frame after the first. One that starts on open floor digs nothing.
     let open = |m: &backend::Map| m.tiles.iter().filter(|t| t.0 == to_cp437('#')).count();
     let (mut particles, mut dug_nothing) = (0, 0);
     for seed in from..to {
@@ -529,7 +470,6 @@ fn checks(a: &[String]) {
         dug_nothing += frames.windows(2).filter(|w| open(&w[1].0) == open(&w[0].0)).count();
     }
 
-    // c03: the outer ring on the last frame, against the first frame's noise.
     let ring: Vec<usize> = (0..WIDTH * HEIGHT).filter(|&i| i % WIDTH == 0 || i / WIDTH == 0 || i % WIDTH == WIDTH - 1 || i / WIDTH == HEIGHT - 1).collect();
     let (mut ring_same, mut ring_open) = (0, 0);
     for seed in from..to {
@@ -540,10 +480,6 @@ fn checks(a: &[String]) {
         ring_open += ring.iter().filter(|&&i| last.tiles[i].0 == to_cp437('#')).count();
     }
 
-    // c12: its first frame, against the library's noise from the same seed with the demo's own
-    // settings but for 1 octave in place of 3 (`c12-noisezoom/src/main.rs:60-64`), sampled as the
-    // demo samples it (`:33`) and read into its three bands (`:34-48`). The gain stays the
-    // demo's: the library scales its result by the gain whatever the octaves.
     let mut band_differs = 0;
     for seed in from..to {
         shim::set_seed(seed);

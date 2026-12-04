@@ -1,7 +1,3 @@
-//! The traits data file: per-seed traits for each recipe, their summaries and failing seeds,
-//! written as JSON. Written by `map-lab measure` for our core and by the faithfulness harness for
-//! the talk's own code, in one format, so `map-lab compare` reads both the same way.
-
 use crate::traits::{self, Traits, FAILURES};
 
 pub const FORMAT: &str = "map-lab-traits/1";

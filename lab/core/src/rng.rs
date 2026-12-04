@@ -1,6 +1,3 @@
-//! The core's one source of randomness: PCG32 (O'Neill, XSH-RR) seeded through SplitMix64.
-//! Integer-only, so it gives the same sequence on every platform and in WebAssembly.
-
 #[derive(Clone)]
 pub struct Rng {
     state: u64,

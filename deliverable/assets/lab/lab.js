@@ -1,49 +1,22 @@
-// The map lab's module: one module, mounted once as the lab at the head of the page and once in
-// every technique card. It runs the deterministic core in WebAssembly (lab/core in this page's
-// repository), so a recipe builds the same map here, on the command line and in an engine.
-//
-//   mount(root, { params, fallback, reserve, report })     the site's contract, awaited
-//
-// params.mode is "lab" (the pipeline can be edited, measured, walked and shared) or "card" (the
-// pipeline is one of the technique's demos).
-//
-// A card mounts as its fallback's last step stands: the finished map, the step's label and its
-// text, at the same sizes, so the swap moves nothing on the page (the site's spec, Interactives).
-// The strip, the transport, the controls, the readout and the rest open when the reader asks: the
-// button over the map, the map itself, or a recipe link on the page.
-//
-// The lab at the page's head doesn't wait to be asked. Its page reserves its open height on its
-// tag (`reserve`, from rows.js), the site holds the figure to that from the first paint, and the
-// lab opens at mount, within it. Open, the lab's height is fixed by its layout: the map follows
-// the width and every other row has a set height, whatever recipe it loads and whatever the
-// reader does short of opening the recipe's text or the list of stages to add. Without a reserve
-// it mounts closed, as a card does.
-//
-// The module holds no wording of its own about the
-// techniques: each step's text is read from the page's step lists by its key. The names of
-// stages, traits and failures and the talk's demos are written into DATA by the page's build,
-// from the same files the page's tables are made from. The controls are made from the core's
-// stage table, and the caches, the 200-seed summary and the walk are the core's.
 import init, { Lab, failure_key, note_key, stage_table } from './map_lab_wasm.js';
 import { MAP_WIDE, ROWS, SAYS_NARROW, SAYS_WIDE, actionsSlot, endSlot, mapSlotNarrow, stageSlot } from './rows.js';
 
-let ready; // one WebAssembly instance for every mount on the page
-let table; // the core's stage table: every stage and its parameters, by stage name
-let theLab; // the page's lab, once it has mounted
-const cards = []; // each mounted card: its root and its load()
-let pending; // a recipe sent to a card that hasn't mounted yet: its figure and the recipe
-let ids = 0; // for the controls' ids, unique on the page whichever mount makes them
+let ready;
+let table;
+let theLab;
+const cards = [];
+let pending;
+let ids = 0;
 
-// What the page calls things, and the recipes it can load by name. The build replaces this line
-// (build.mjs, from page/gen.mjs): traits [{ key, label, digits, to, extra }], fails { key: label },
-// groups [{ title, stages: [{ name, title }] }], demos [{ id, label, stage, recipe, own }].
 const DATA = { traits: [], fails: {}, groups: [], demos: [] };
 
-const PX = 8; // canvas pixels a tile; CSS scales the canvas down to its column
+const PX = 8;
 const SEEDS = 200;
-export const NEW_TINT = 0.6; // how strongly a step's new tiles are tinted; the build's figures use it too
+export const NEW_TINT = 0.6;
 const TRAITS = ['floor_share', 'regions', 'dead_ends', 'corridor_ratio', 'path', 'probed', 'water', 'grass', 'mountain', 'field_mean', 'field_sd', 'rooms'];
-const WALKABLE = [0, 1, 0, 1, 0, 1, 1]; // by tile: wall, floor, water, grass, mountain, treasure, trap
+const WALKABLE = [0, 1, 0, 1, 0, 1, 1];
+const cellOf = (packed) => packed >>> 8;
+const valueOf = (packed) => packed & 0xff;
 const TERRAIN = { 2: 'water', 3: 'grass', 4: 'mountain' };
 const MARKS = { 1: 'new', 2: 'rejected', 3: 'point', 4: 'start', 5: 'exit', 6: 'path', 7: 'hot path', 8: 'unreachable', 9: 'on the route', 10: 'off the route', 11: 'target', 12: 'locked door', 13: 'key', 14: 'start’s side', 32: 'rooms or cells' };
 
@@ -61,13 +34,11 @@ function h(tag, props = {}, ...kids) {
 const copy = (o) => JSON.parse(JSON.stringify(o));
 const clean = (r) => ({ format: 'map-lab-recipe/1', seed: r.seed, width: r.width ?? table.recipe.width, height: r.height ?? table.recipe.height, pipeline: r.pipeline });
 const text = (r) => JSON.stringify(clean(r));
-// A recipe in the URL's fragment: #recipe= and its JSON, base64url-encoded.
 const enc = (r) => btoa(String.fromCharCode(...new TextEncoder().encode(text(r)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 function fromHash(hash) {
   const m = /^#recipe=(.+)$/.exec(hash);
   try {
     const recipe = m && JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
-    // Anything with a pipeline is the core's to accept or refuse, with its own message; anything else isn't a recipe.
     return Array.isArray(recipe?.pipeline) ? recipe : null;
   } catch {
     return null;
@@ -75,7 +46,6 @@ function fromHash(hash) {
 }
 const count = (n) => n.toLocaleString('en-US');
 
-/** Every stage of a pipeline in the core's order: a combine, then each of its inputs' stages. */
 function flat(pipeline, base = [], out = []) {
   pipeline.forEach((s, i) => {
     const path = [...base, i];
@@ -85,7 +55,6 @@ function flat(pipeline, base = [], out = []) {
   return out;
 }
 
-/** The drawing's colors, from the site's tokens: floor is the figure pair's light and wall its dark, in both themes. */
 function palette(el) {
   const probe = h('span');
   el.append(probe);
@@ -114,14 +83,12 @@ export async function mount(root, { params, fallback, reserve, report }) {
   ready ??= init().then(() => (table = Object.assign(JSON.parse(stage_table()), { by: {} })) && table.stages.forEach((s) => (table.by[s.name] = s)));
   await ready;
   const isLab = params.mode === 'lab';
-  // The lab starts from any of the talk's demos; a card has its technique's, by id.
   const demos = isLab ? DATA.demos.filter((d) => !d.own) : params.demos.map((id) => DATA.demos.find((d) => d.id === id));
   const names = { traits: DATA.traits, fails: DATA.fails, titles: {} };
   for (const g of DATA.groups) for (const s of g.stages) names.titles[s.name] = s.title;
   const st = { recipe: null, lab: null, frame: 0, sel: 0, demo: 0, timer: 0, walking: false, summary: null, open: false };
   let C = palette(root);
 
-  // ---------------------------------------------------------------- skeleton
   const btn = (label, fn, cls = 'q', title) => h('button', { type: 'button', class: cls, onclick: fn, title, 'aria-label': title }, label);
   const canvas = h('canvas', { role: 'img', 'aria-label': 'The map' });
   const ctx = canvas.getContext('2d');
@@ -130,14 +97,10 @@ export async function mount(root, { params, fallback, reserve, report }) {
   const pipe = h('ol', { class: 'mlab-pipe', 'aria-label': 'The pipeline' });
   const errorBox = h('p', { class: 'mlab-error', role: 'alert', hidden: true });
   const stepLabel = h('span', { class: 'mlab-n' });
-  // A step's text keeps its reference marker, as the site prints it: a copy opens its note as the original does.
   const stepText = h('span');
   const stepBox = h('p', { class: 'mlab-step', 'aria-live': 'polite' }, stepLabel, stepText);
-  // One slot says what is on the map: the step's text, or the walk's count while the reader walks, or the
-  // parser's message while the recipe is one the core refuses. The slot keeps its height whichever it holds.
   const walkSays = h('p', { class: 'mlab-step', 'aria-live': 'polite', hidden: true });
   const says = h('div', { class: 'mlab-says' }, stepBox, walkSays, errorBox);
-  // Closed, the way in is a button over the map: it takes no room, so the closed lab keeps its fallback's size.
   const openBtn = h('button', { type: 'button', class: 'mlab-open', onclick: () => open(true) }, h('span', { class: 'mlab-tri' }), isLab ? 'Open the lab' : 'Step through it');
   const playBtn = btn('Play', () => (st.timer ? stop() : play()), 'mlab-play');
   const transport = h('div', { class: 'mlab-transport', role: 'group', 'aria-label': 'Step through the build' },
@@ -147,7 +110,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
   const readout = h('dl', { class: 'mlab-readout' });
   const failsBox = h('p', { class: 'mlab-fails' });
   const seedIn = h('input', { type: 'number', min: '0', max: String(table.recipe.maxSeed), step: '1', 'aria-label': 'Seed', onchange: () => ((st.recipe.seed = Math.max(0, Math.floor(+seedIn.value || 0))), rebuild()) });
-  // A recipe is a seed plus a pipeline, so the seed is the strip's first link.
   const seedChip = h('li', { class: 'mlab-seed' }, h('span', { class: 'mlab-name' }, 'seed'), seedIn, btn('New', () => ((st.recipe.seed = Math.floor(Math.random() * 100000)), rebuild()), 'q', 'A new random seed'));
   const walkBtn = btn('Walk this map', () => startWalk(), '');
   const fixBtn = btn('Make it walkable', addMissing, '', 'A walk needs a start and an exit the start can reach: this adds what is missing');
@@ -163,11 +125,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
   const openLink = !isLab && h('a', { href: '#recipe=' }, 'Open in the lab');
   const recipeText = h('textarea', { spellcheck: 'false', rows: '8', 'aria-label': 'The recipe, as JSON' });
   const cliLine = h('code', {}, 'map-lab build recipe.json');
-  // Nothing a reader presses may move because of the press. Open, every part is a row of set height (rows.js),
-  // so the lab is one height whatever it shows: the map, then the step buttons, the strip and the stage's
-  // slot, which must fit the window with the map; then the slot for the step's text, the actions, and a
-  // last part for the readout and the recipe's line, which fill it from the top. Side by side on a wide
-  // screen: the step buttons and the stage beside the map, the actions beside the step's text.
   const fit = h('div', { class: `mlab-fit${demoBtns ? ' has-demos' : ''}`, 'data-fit': true }, demoBtns, pipe, h('div', { class: 'mlab-view' }, h('div', { class: 'mlab-map' }, canvas), openBtn, legend), transport, stagePanel, walkBox);
   const box = h('div', { class: `mlab is-closed${isLab ? ' is-lab' : ''}` }, fit,
     h('div', { class: 'mlab-mid' }, says,
@@ -178,8 +135,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
   root.append(box);
   canvas.addEventListener('click', () => open(false));
 
-  /** Opens everything the closed lab leaves out. For a card it is the reader's act, so the page may move
-   *  for it; the lab at the page's head opens at mount, into the room its page reserved. */
   function open(focus) {
     if (st.open) return;
     st.open = true;
@@ -188,15 +143,12 @@ export async function mount(root, { params, fallback, reserve, report }) {
     if (focus) playBtn.focus();
   }
 
-  // ---------------------------------------------------------------- recipe and build
   function showError(msg) {
     errorBox.textContent = msg;
     errorBox.hidden = !msg;
     says.classList.toggle('has-error', !!msg);
   }
   function load(recipe) {
-    // A recipe from the address bar, a link or the recipe's text is the core's to refuse before anything of
-    // it is shown: the parser's message says where it is wrong, and the lab keeps what it had.
     let built;
     try {
       built = new Lab(text(recipe));
@@ -208,7 +160,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
     st.sel = isLab ? stages.length - 1 : Math.max(0, stages.findIndex((f) => f.s.stage === params.stage));
     rebuild(built);
   }
-  /** Shows the recipe, built: by load() already, or here after an edit, which the core may refuse. */
   function rebuild(built) {
     stop();
     leaveWalk();
@@ -220,7 +171,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
     try {
       lab ??= new Lab(text(st.recipe));
     } catch (e) {
-      // The parser says where the recipe is wrong; the last good map stays.
       return showError(e.message);
     }
     showError('');
@@ -229,7 +179,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
     st.summary = null;
     measureBtn.disabled = false;
     measureBtn.textContent = `Measure over ${SEEDS} seeds`;
-    // Which of the talk's demos this pipeline is, if any: a card's marks and a demo's own step texts go by it.
     const pipeline = JSON.stringify(st.recipe.pipeline), same = demos.findIndex((d) => JSON.stringify(d.recipe.pipeline) === pipeline);
     if (!isLab && same >= 0) st.demo = same;
     st.demoId = isLab ? demos[same]?.id : demos[st.demo]?.id;
@@ -239,15 +188,12 @@ export async function mount(root, { params, fallback, reserve, report }) {
     st.stageOf = Uint16Array.from({ length: st.n }, (_, i) => lab.frame_stage(i));
     st.final = lab.tiles();
     st.path = lab.path();
-    // The shortest walk that finishes the level: the path, or with a locked door, by way of its key.
     st.finish = lab.finish();
     st.door = lab.door();
     st.cur = -1;
     canvas.width = st.w * PX;
     canvas.height = st.h * PX;
     scrub.max = st.n - 1;
-    // The lab shows the finished map. A card shows its own stage's last step, which is its fallback's last
-    // step too: in the talk's combined map a prefab follows the stage the card is about.
     const mine = isLab ? -1 : flat(st.recipe.pipeline).findIndex((f) => f.s.stage === params.stage);
     go(mine < 0 ? st.n - 1 : Math.max(0, st.stageOf.lastIndexOf(mine)));
     renderReadout();
@@ -256,7 +202,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
       const mine = enc(st.recipe);
       presets.value = same < 0 ? '' : same;
       cliLine.textContent = 'map-lab build recipe.json';
-      // The address bar holds the recipe whenever it isn't the page's opening one, so a reload restores it.
       const hash = mine === enc(params.recipe) ? '' : `#recipe=${mine}`;
       if (hash || location.hash.startsWith('#recipe=')) history.replaceState(null, '', hash || location.pathname + location.search);
     } else {
@@ -267,14 +212,11 @@ export async function mount(root, { params, fallback, reserve, report }) {
 
   function gridAt(i) {
     if (st.cur < 0 || i < st.cur) (st.grid = new Uint8Array(st.w * st.h)), (st.cur = -1);
-    // Each change packs its cell and the tile it becomes: cell << 8 | tile.
-    while (st.cur < i) for (const c of st.lab.frame_changes(++st.cur)) st.grid[c >>> 8] = c & 0xff;
+    while (st.cur < i) for (const c of st.lab.frame_changes(++st.cur)) st.grid[cellOf(c)] = valueOf(c);
     return st.grid;
   }
-  /** A step's text, written once in the page: in this figure's own step list, or else in the technique's card. */
   function written(key) {
     const find = (k) => ((k = `.step[data-key="${k}"] p:not(.step-label)`), fallback.querySelector(k) ?? document.querySelector(k));
-    // A demo's own text for a kind of step, where the page has one, or else the kind's.
     return (st.demoId && find(`${key}#${st.demoId}`)) ?? find(key);
   }
   function go(i) {
@@ -286,7 +228,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
     const p = written(note_key(st.lab.frame_note(st.frame)));
     stepText.replaceChildren(...(p ? p.cloneNode(true).childNodes : []));
     for (const v of stepText.querySelectorAll('.step-value')) v.textContent = count(st.lab.frame_arg(st.frame));
-    // Each chip's bar shows how far the build is through that stage.
     const done = new Map(), all = new Map();
     st.stageOf.forEach((k, n) => (all.set(k, (all.get(k) ?? 0) + 1), n <= st.frame && done.set(k, (done.get(k) ?? 0) + 1)));
     for (const chip of pipe.querySelectorAll('.mlab-chip')) {
@@ -310,7 +251,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
     stepBox.setAttribute('aria-live', 'polite');
   }
 
-  // ---------------------------------------------------------------- drawing
   function cell(i, color, inset = 0) {
     ctx.fillStyle = color;
     ctx.fillRect((i % st.w) * PX + inset, ((i / st.w) | 0) * PX + inset, PX - 2 * inset, PX - 2 * inset);
@@ -318,18 +258,14 @@ export async function mount(root, { params, fallback, reserve, report }) {
   function draw() {
     if (!st.lab || st.walking) return;
     const g = gridAt(st.frame), field = st.lab.frame_field(st.frame), used = new Set(), land = new Set();
-    // A noise field is drawn as brightness only where the map hasn't made terrain of it: the height map.
-    // Water, grass and mountain are drawn as what they are.
     for (let i = 0; i < g.length; i++) {
       if (g[i] >= 2 && g[i] <= 4) land.add(g[i]);
       cell(i, field.length && g[i] < 2 ? C.field(field[i]) : C.tiles[g[i]]);
     }
-    // Each mark packs its cell and its kind: cell << 8 | mark. Marks from 32 up tell rooms or cells apart.
     for (const m of st.lab.frame_marks(st.frame)) {
-      const k = m & 0xff;
-      // What a step has just made is tinted, not covered, so the tiles it made still show.
+      const k = valueOf(m);
       ctx.globalAlpha = k === 1 ? NEW_TINT : 1;
-      cell(m >>> 8, k >= 32 ? C.groups[(k - 32) % C.groups.length] : C.marks[k]);
+      cell(cellOf(m), k >= 32 ? C.groups[(k - 32) % C.groups.length] : C.marks[k]);
       used.add(k >= 32 ? 32 : k);
     }
     ctx.globalAlpha = 1;
@@ -337,7 +273,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
       for (const i of st.path) cell(i, C.marks[6], 2);
       cell(st.lab.start(), C.marks[4]);
       if (st.lab.exit() >= 0) cell(st.lab.exit(), C.marks[5]);
-      // A locked door and its key, where a lock stage placed them.
       if (st.door >= 0) (cell(st.door, C.marks[12]), cell(st.lab.key(), C.marks[13], 2));
       [4, ...(st.lab.exit() >= 0 ? [5] : []), ...(st.path.length ? [6] : []), ...(st.door >= 0 ? [12, 13] : [])].forEach((m) => used.add(m));
     }
@@ -347,8 +282,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
   }
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => ((C = palette(root)), st.walking ? drawWalk() : draw()));
 
-  // ---------------------------------------------------------------- the pipeline strip
-  // A stage the core doesn't have has no controls here: the parser names it when the recipe is built.
   const shown = (stage) => (table.by[stage]?.params ?? []).filter((p) => p.kind !== 'inputs' && !(p.kind === 'pick' && p.options.length < 2));
   function renderPipe() {
     let n = 0;
@@ -365,7 +298,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
     pipe.replaceChildren(seedChip, ...st.recipe.pipeline.map(item));
     showSelected();
     if (!isLab) return;
-    // A new stage goes in after the selected one, in the same list: the pipeline, or a combine's half.
     const add = (name) => {
       const stage = name === 'combine' ? { stage: 'combine', inputs: [[{ stage: 'bsp' }], [{ stage: 'cellular' }]] } : { stage: name };
       const cur = flat(st.recipe.pipeline)[st.sel];
@@ -377,7 +309,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
     pipe.append(h('li', { class: 'mlab-add' }, h('details', {}, h('summary', {}, '+ Add a stage'),
       h('div', {}, DATA.groups.map((g) => [h('strong', {}, g.title), g.stages.map((s) => h('button', { type: 'button', class: 'q', onclick: () => add(s.name) }, h('code', {}, s.name), ` ${s.title}`))])))));
   }
-  /** On a narrow screen the strip scrolls sideways: keep the selected stage in it. */
   function showSelected() {
     const chip = pipe.querySelector('.mlab-chip[aria-pressed="true"]');
     if (!chip) return;
@@ -387,13 +318,10 @@ export async function mount(root, { params, fallback, reserve, report }) {
   function select(i) {
     st.sel = i;
     for (const c of pipe.querySelectorAll('.mlab-chip')) c.setAttribute('aria-pressed', String(+c.dataset.i === i));
-    // The strip isn't scrolled to a chip the reader has just pressed: it would move under the press.
     renderStage();
-    // The strip is also the step-through's chapters: a chip jumps to its stage's last step.
     const last = st.lab ? st.stageOf.lastIndexOf(i) : -1;
     if (last >= 0) stop(), go(last);
   }
-  /** The list a stage is in, and its place there. A path alternates stage index and input index. */
   function listOf(path) {
     let arr = st.recipe.pipeline;
     for (let k = 0; k + 2 < path.length; k += 2) arr = arr[path[k]].inputs[path[k + 1]];
@@ -422,21 +350,16 @@ export async function mount(root, { params, fallback, reserve, report }) {
     const move = (d) => { [arr[i], arr[i + d]] = [arr[i + d], arr[i]]; st.sel = flat(st.recipe.pipeline).findIndex((f) => f.s === cur.s); rebuild(); };
     const title = names.titles[cur.s.stage];
     const act = (label, name, off, fn) => h('button', { type: 'button', class: 'q', disabled: off, title: name, 'aria-label': name, onclick: fn }, label);
-    // The stage's name links to what each of its controls does, in its technique's card. Which stage it is,
-    // the strip shows; the head says it for a reader who can't see the strip.
     stagePanel.replaceChildren(
       h('div', { class: 'mlab-head' },
         h('p', {}, h('span', { class: 'mlab-sr' }, `Stage ${st.sel + 1}: `), h('a', { href: `#${cur.s.stage}${rows.length ? '-controls' : ''}` }, title ?? h('code', {}, cur.s.stage))),
         isLab && h('div', { class: 'mlab-moves' }, act('←', 'Move this stage earlier', i === 0, () => move(-1)), act('→', 'Move this stage later', i === arr.length - 1, () => move(1)),
           act('✕', 'Remove this stage', arr.length === 1, () => { arr.splice(i, 1); st.sel = Math.max(0, st.sel - 1); rebuild(); }))),
-      // The slot holds the most controls any stage has; a stage with more would scroll inside it.
       rows.length ? h('div', { class: `mlab-ctls${rows.length > 3 ? ' mlab-many' : ''}` }, rows) : h('p', { class: 'mlab-note' }, 'This stage has no controls.'));
   }
 
-  // ---------------------------------------------------------------- this map's traits, and measuring the pipeline
   const digits = (k) => names.traits.find((t) => t.key === k)?.digits ?? 0;
   const fmt = (v, k) => (v == null || Number.isNaN(v) ? 'none' : v.toFixed(digits(k)));
-  /** A map's failures as keys. The cap's own flag is left out where the prefab's says the same thing. */
   function failKeys(bits) {
     const keys = [];
     for (let b = 0; bits >> b; b++) if ((bits >> b) & 1) keys.push(failure_key(b));
@@ -446,11 +369,7 @@ export async function mount(root, { params, fallback, reserve, report }) {
   function renderReadout() {
     const t = st.lab.traits(), value = (k) => t[TRAITS.indexOf(k)];
     const s = st.summary;
-    // The summary holds 8 numbers a trait: seeds that have it, mean, sd, lowest, 10th percentile, median, 90th, highest.
     const sum = (k) => s && s[TRAITS.indexOf(k) * 8] > 0 && { p10: s[TRAITS.indexOf(k) * 8 + 4], median: s[TRAITS.indexOf(k) * 8 + 5], p90: s[TRAITS.indexOf(k) * 8 + 6] };
-    // The slot has a cell for every trait the core reports: the five every map has, then rooms placed, then
-    // the terrain's three shares on a row of their own. A cell is the trait's name, this map's value and a
-    // scale with the value marked on it; measuring adds where 200 seeds fall on the same scale, in the same room.
     const shown = names.traits.filter((n) => !n.extra || (!Number.isNaN(value(n.key)) && (n.key === 'rooms' || t[6] + t[7] + t[8] > 0)));
     const order = [...shown.filter((n) => !n.extra), ...shown.filter((n) => n.key === 'rooms'), ...shown.filter((n) => n.extra && n.key !== 'rooms')];
     readout.replaceChildren(...order.map((n) => {
@@ -472,7 +391,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
       '.', ...(isLab ? [' ', h('span', { class: 'mlab-k' }, `Over seeds 0 to ${SEEDS - 1}: `), over, '.'] : []));
     if (!isLab) report(Object.fromEntries(TRAITS.map((k, i) => [k, Number.isNaN(t[i]) ? null : t[i]])), demos[st.demo]?.id);
   }
-  /** Builds the pipeline on seeds 0 to 199 in slices sized by time, so the page stays responsive. */
   async function measure() {
     const lab = st.lab;
     measureBtn.disabled = true;
@@ -485,17 +403,13 @@ export async function mount(root, { params, fallback, reserve, report }) {
       if (st.lab !== lab) return;
     }
     st.summary = lab.summary();
-    // The button stays where it was, saying what was done: a button that left would move what follows it.
     measureBtn.textContent = `Measured over ${SEEDS} seeds`;
     renderReadout();
   }
 
-  // ---------------------------------------------------------------- the walk: the core's, drawn here
   function renderWalkButton() {
     const level = st.lab.start() >= 0 && st.lab.exit() >= 0 && st.path.length > 1;
-    // A level whose key is behind its own locked door can't be finished, and nothing the button adds would mend it.
     const ok = level && st.finish.length > 1;
-    // What the button adds, and where, or why nothing it adds would make a level: the core's answer.
     st.fix = level ? {} : JSON.parse(st.lab.make_walkable());
     walkBtn.hidden = !ok;
     fixBtn.hidden = !st.fix.add;
@@ -510,8 +424,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
     st.sel = flat(st.recipe.pipeline).findIndex((f) => f.s === added.at(-1));
     rebuild();
   }
-  // Walking, the map stays where it is and the lab keeps its height: the pad takes the room of the step
-  // buttons and the stage's slot, and the walk's count takes the step's text's.
   function startWalk() {
     stop();
     if (!st.lab.walk()) return;
@@ -557,7 +469,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
       h('div', { class: 'mlab-acts' }, btn('Show me the map', () => renderResult(false)), btn('Leave', () => (leaveWalk(), draw()))));
   }
   function drawWalk() {
-    // The camera follows the walker and stops at the map's edges: a window of 32 by 20 tiles, large enough to read on a phone.
     const route = st.lab.route(), seen = st.lab.seen(), at = route.at(-1), got = st.lab.found(), locked = st.door >= 0 && !st.lab.has_key();
     const cols = 32, rows = 20, T = canvas.width / cols, edge = (v, most) => Math.max(0, Math.min(most, v));
     const x0 = edge((at % st.w) - (cols >> 1), st.w - cols), y0 = edge(((at / st.w) | 0) - (rows >> 1), st.h - rows);
@@ -572,7 +483,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
       if (i === st.lab.exit()) (ctx.fillStyle = C.yellow), ctx.fillRect(c * T + 3, r * T + 3, T - 6, T - 6);
       const cache = st.caches.indexOf(i);
       if (cache >= 0 && !((got >> cache) & 1)) (ctx.fillStyle = C.focus), ctx.fillRect(c * T + T * 0.3, r * T + T * 0.3, T * 0.4, T * 0.4);
-      // The door while it is locked, and the key until it is taken.
       if (!locked) continue;
       if (i === st.door) (ctx.fillStyle = C.marks[12]), ctx.fillRect(c * T, r * T, T, T);
       if (i === st.lab.key()) (ctx.fillStyle = C.marks[13]), ctx.fillRect(c * T + T * 0.25, r * T + T * 0.25, T * 0.5, T * 0.5);
@@ -584,7 +494,6 @@ export async function mount(root, { params, fallback, reserve, report }) {
     ctx.fill();
     canvas.setAttribute('aria-label', `The walk, from above: what you see and remember around you, after ${route.length - 1} steps`);
   }
-  /** Afterwards: the reader's route against the shortest, over the distance map. */
   function renderResult(reached) {
     const route = st.lab.route(), dist = st.lab.distances(), got = st.lab.found();
     let far = 1;
@@ -603,17 +512,14 @@ export async function mount(root, { params, fallback, reserve, report }) {
     walkSays.replaceChildren(
       h('strong', {}, reached ? `You reached the exit in ${count(mine)} steps. ` : `You stopped after ${count(mine)} steps. `),
       `The shortest walk${lock ? ', by way of the key,' : ''} is ${count(best)}${reached ? `, so yours was ${(mine / best).toFixed(2)} times as long` : ''}. You found ${lock && !reached ? (st.lab.has_key() ? 'the key and ' : 'no key and ') : ''}${found()} of ${st.caches.length} caches.`);
-    // What the map now shows, as a key where the pad was: the colors are the drawing's own, in either theme.
     walkBox.replaceChildren(
       h('ul', { class: 'mlab-key' }, key(C.focus, 'your route'), key(C.primary, 'the shortest route'), key(C.green, st.caches.length ? 'the start, and each cache you found' : 'the start'),
         key(C.yellow, st.caches.length ? 'the exit, and each cache you missed' : 'the exit'), lock && key(C.marks[12], 'the locked door'), lock && key(C.marks[13], 'its key'), key(C.dist(0.8), 'floor: the bluer, the farther from the start on foot')),
       h('div', { class: 'mlab-acts' }, btn('Walk it again', () => (leaveWalk(), startWalk()), ''), btn('Back to the build', () => (leaveWalk(), draw()))));
   }
 
-  // ---------------------------------------------------------------- sharing, and recipes sent from the page
   function share() {
     const url = `${location.origin}${location.pathname}${location.search}#recipe=${enc(st.recipe)}`;
-    // The button says what happened, where it is: a note beside it would need room of its own.
     const said = (label, note) => ((shareBtn.textContent = label), (shareNote.textContent = note), setTimeout(() => ((shareBtn.textContent = 'Copy link'), (shareNote.textContent = '')), 2500));
     const inBar = () => (history.replaceState(null, '', url), said('In the address bar', 'The link is in the address bar'));
     navigator.clipboard ? navigator.clipboard.writeText(url).then(() => said('Link copied', 'Link copied'), inBar) : inBar();
@@ -623,36 +529,26 @@ export async function mount(root, { params, fallback, reserve, report }) {
   else cards.push(me);
   const shared = isLab ? fromHash(location.hash) : pending?.figure.contains(root) && pending.recipe;
   if (shared) sent(me, shared);
-  // A shared recipe the core refuses leaves the lab on its opening recipe, with the parser's message.
   if (!st.lab) {
     const refused = errorBox.textContent;
     load(isLab ? params.recipe : demos[0].recipe);
     if (!st.lab) throw new Error(errorBox.textContent);
     showError(refused);
   }
-  // A card sent a recipe before it mounted was asked for by the reader, and a refused recipe has a message
-  // to show: both open.
   if ((shared && !isLab) || !errorBox.hidden) open(false);
-  // The lab is the page's main part, so it opens without being asked: its page reserved its open height on
-  // its tag and the site has held the figure to it since the first paint, so opening moves nothing. Without
-  // a reserve it waits behind its button, as a card does.
   if (isLab && reserve) open(false);
 }
 
-/** Loads a recipe sent to a mount, marking which of a card's demos it is, if any. */
 function sent(mount, recipe) {
   const pipeline = JSON.stringify(recipe.pipeline);
   mount.demo(Math.max(0, mount.demos.findIndex((d) => JSON.stringify(d.recipe.pipeline) === pipeline)));
   mount.load(recipe);
 }
-/** The same, for a recipe link the reader has just followed: the mount opens to show it. */
 function followed(mount, recipe) {
   sent(mount, recipe);
   mount.open(false);
 }
 
-// A link to a recipe (#recipe=…) in a card loads in that card's own step-through, so a failing seed
-// is watched where it is described. Anywhere else, and from "Open in the lab", it opens the lab.
 addEventListener('click', (e) => {
   const a = e.target.closest?.('a[href^="#recipe="]');
   const recipe = a && !e.defaultPrevented && !e.button && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && fromHash(a.hash);
@@ -661,11 +557,9 @@ addEventListener('click', (e) => {
   const card = figure && cards.find((c) => figure.contains(c.root));
   if (figure) {
     e.preventDefault();
-    // A card mounts as it nears the window; one that hasn't yet takes the recipe when it does.
     card ? followed(card, recipe) : (pending = { figure, recipe });
     figure.scrollIntoView({ block: 'center' });
   } else if (!theLab) {
-    // The lab mounts as it nears the window, and reads the recipe from the address bar.
     [...document.querySelectorAll('figure[data-params]')].find((f) => /"mode":"lab"/.test(f.dataset.params))?.scrollIntoView();
   }
 });
@@ -677,11 +571,10 @@ addEventListener('hashchange', () => {
   theLab.root.scrollIntoView();
 });
 
-// The open lab's rows, from rows.js: `rem` is a length in rem, and the names below are the slots.
 const rem = (n) => `${+n.toFixed(4)}rem`;
 const N = ROWS.narrow, M = ROWS.mid, W = ROWS.wide;
 const actionRows = (layout) => `repeat(${layout.actions}, minmax(${rem(ROWS.action)}, auto))`;
-const DEMOS_ROW = 2.75; // a card's row of demo buttons
+const DEMOS_ROW = 2.75;
 const ctlsSlot = (rows) => rem(rows * (ROWS.control + ROWS.controlGap) - ROWS.controlGap);
 
 const style = document.createElement('style');
@@ -702,28 +595,22 @@ style.textContent = `
 .mlab-note, .mlab-readout small { color: var(--color-muted); }
 .mlab-acts { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; align-items: center; }
 
-/* The drawing and its controls: one column, the map over the step buttons, the strip and the stage's slot.
-   Each row has a set height, so the part is one height whatever the stage and the step; the map's slot is
-   what the window leaves it (rows.js, mapSlotNarrow). */
 .mlab-fit { --mlab-map: ${mapSlotNarrow()}; display: grid; gap: ${rem(ROWS.fitGap)} 1rem; align-items: start; grid-template-columns: minmax(0, 1fr);
   grid-template-areas: "view" "ctl" "pipe" "stage"; grid-template-rows: auto minmax(${rem(N.transport)}, auto) minmax(${rem(ROWS.strip)}, auto) minmax(${rem(stageSlot(N))}, auto); }
 .mlab-fit.has-demos { --mlab-map: ${mapSlotNarrow(DEMOS_ROW + ROWS.fitGap)}; grid-template-areas: "demos" "view" "ctl" "pipe" "stage"; grid-template-rows: minmax(${rem(DEMOS_ROW)}, auto) auto minmax(${rem(N.transport)}, auto) minmax(${rem(ROWS.strip)}, auto) minmax(${rem(stageSlot(N))}, auto); }
 .mlab-demos { grid-area: demos; display: flex; gap: 0.5rem; overflow-x: auto; scrollbar-width: thin; }
 .mlab-demos button { flex: none; }
 .mlab-view { grid-area: view; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
-/* A map of another shape than the page's is drawn inside the same slot, smaller. */
 .mlab-map { display: grid; grid-template: 100% / 100%; place-items: center; block-size: var(--mlab-map); }
 .mlab canvas { display: block; max-inline-size: 100%; max-block-size: 100%; image-rendering: pixelated; border: 1px solid var(--color-rule); background: var(--figure-dark); }
 .mlab-legend { display: flex; gap: 0 0.75rem; block-size: ${rem(ROWS.legend - 0.25)}; line-height: ${rem(ROWS.legend - 0.25)}; max-inline-size: 100%; overflow: hidden; white-space: nowrap; color: var(--color-muted); }
 .mlab-legend li { flex: none; }
 .mlab-legend i { display: inline-block; inline-size: 0.7em; block-size: 0.7em; margin-inline-end: 0.3em; border: 1px solid var(--color-rule); }
-/* The scrubber stands in for the first and last buttons where there is one row. */
 .mlab-transport { grid-area: ctl; display: grid; grid-template-columns: auto auto auto minmax(0, 1fr); gap: 0.25rem 0.5rem; align-items: center; }
 .mlab-transport button { min-inline-size: 2.25rem; }
 .mlab-end { display: none; }
 .mlab-play { min-inline-size: 4rem; }
 .mlab input[type="range"] { inline-size: 100%; min-inline-size: 0; margin: 0; }
-/* The strip is one row that scrolls sideways, with room under its chips for a scrollbar where one is drawn. */
 .mlab-pipe { grid-area: pipe; display: flex; gap: 0.5rem; align-items: flex-start; overflow-x: auto; scrollbar-width: thin; min-block-size: ${rem(ROWS.strip)}; }
 .mlab-pipe > li, .mlab-combine ol > li { flex: none; display: flex; align-items: center; min-block-size: 3.125rem; }
 .mlab-seed { gap: 0.25rem; }
@@ -739,8 +626,6 @@ style.textContent = `
 .mlab-add summary { border: 1px dashed var(--color-muted); border-radius: var(--radius); white-space: nowrap; }
 .mlab-add div { display: grid; gap: 0.25rem; padding-block-start: 0.25rem; min-inline-size: 15rem; }
 .mlab-add div button { text-align: start; }
-/* The stage's slot: its title beside its buttons, then room for the most controls a stage has. Five go two to
-   a row, by number, so three rows hold any stage. */
 .mlab-stage { grid-area: stage; display: grid; gap: ${rem(ROWS.controlGap)}; align-content: start; grid-template-columns: minmax(0, 1fr); }
 .mlab-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 0.5rem; align-items: center; min-block-size: ${rem(N.head)}; }
 .mlab-head p { font-weight: 600; line-height: 1.3; }
@@ -755,7 +640,6 @@ style.textContent = `
 .mlab-many input[type="range"] { display: none; }
 .mlab-many :is(select, input[type="number"]) { inline-size: 100%; min-inline-size: 0; }
 .mlab-stage > .mlab-note { line-height: ${rem(ROWS.control)}; }
-/* Walking: the pad takes the room of the step buttons, the strip and the stage's slot. */
 .mlab-walk { grid-row: ctl-start / stage-end; grid-column: ctl; display: grid; gap: 0.5rem; align-content: start; justify-items: center; }
 .is-walking :is(.mlab-transport, .mlab-stage, .mlab-pipe) { display: none; }
 .is-walking .mlab-legend { visibility: hidden; }
@@ -765,8 +649,6 @@ style.textContent = `
 .mlab-pad button { min-block-size: 2.75rem; }
 .mlab-up { grid-area: up; } .mlab-left { grid-area: left; } .mlab-down { grid-area: down; } .mlab-right { grid-area: right; }
 
-/* What is on the map, in words, and what to do with the map. The slot for the words is sized for the
-   longest step's text at each width, so nothing under it moves as the build is stepped through. */
 .mlab-mid { display: grid; grid-template-columns: minmax(0, 1fr); gap: ${rem(ROWS.gap)} 1rem; }
 .mlab-says { display: grid; grid-template-columns: minmax(0, 1fr); min-block-size: ${SAYS_NARROW}; }
 .mlab-step { padding: 0.5rem; border-inline-start: 4px solid var(--color-primary); background: var(--color-paper); line-height: 1.4; }
@@ -783,10 +665,6 @@ style.textContent = `
 .mlab-from { grid-area: from; display: flex; gap: 0.5rem; align-items: center; white-space: nowrap; }
 .mlab-from select { flex: 1; min-inline-size: 0; block-size: 2.25rem; padding-block: 0; }
 
-/* The last part: the readout, a cell for each trait this map has, three to a row with the terrain's shares
-   on a row of their own; what fails, on this map and over the seeds measured; and the recipe's line. They
-   fill the part from the top, and the part has room for every trait the core reports, so a map with more
-   traits to show moves the recipe's line down and nothing else. */
 .mlab-last { display: grid; grid-template-columns: minmax(0, 1fr); gap: ${rem(ROWS.traitGap)}; align-content: start; min-block-size: ${rem(endSlot(N))}; }
 .mlab-readout { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(${rem(ROWS.trait)}, auto); gap: ${rem(ROWS.traitGap)} 0.75rem; }
 .mlab-readout > div { min-inline-size: 0; container-type: inline-size; }
@@ -795,30 +673,25 @@ style.textContent = `
 .mlab-readout dd { margin: 0; font-variant-numeric: tabular-nums; line-height: 1.4; white-space: nowrap; }
 .mlab-med { display: none; }
 @container (inline-size >= 7.5rem) { .mlab-med { display: inline; } }
-/* A trait's scale, with this map's value marked on it; measured, the bar is where 8 of 10 seeds fall and the dot their median. */
 .mlab-mark { position: relative; display: block; max-inline-size: 8rem; block-size: 12px; }
 .mlab-mark::before { content: ''; position: absolute; inset-inline: 0; inset-block-start: 5px; block-size: 2px; background: var(--color-rule); }
 .mlab-mark em { position: absolute; inset-block-start: 3px; inset-inline-start: calc(var(--lo) * 100%); inline-size: max(2px, calc((var(--hi) - var(--lo)) * 100%)); block-size: 6px; border-radius: 3px; background: color-mix(in oklab, var(--color-primary) 85%, var(--color-surface)); }
 .mlab-mark i { position: absolute; inset-block-start: 2px; inset-inline-start: calc(var(--mid) * 100%); inline-size: 8px; block-size: 8px; margin-inline-start: -4px; border-radius: 50%; background: var(--color-ink); box-shadow: 0 0 0 2px var(--color-surface); }
 .mlab-mark b { position: absolute; inset-block-start: 0; inset-inline-start: calc(var(--now) * 100%); inline-size: 3px; block-size: 12px; margin-inline-start: -1.5px; border-radius: 1.5px; background: var(--color-focus); box-shadow: 0 0 0 1.5px var(--color-surface); }
 .mlab-fails { line-height: 1.4; }
-/* A card's step-through is opened by its reader and reserves nothing: its last part is as tall as what it shows. */
 .mlab:not(.is-lab) :is(.mlab-last, .mlab-head, .mlab-head p) { min-block-size: 0; }
 .mlab-k { color: var(--color-muted); }
 
-/* The recipe's text opens under its summary; the link to this recipe is copied from the same line. */
 .mlab-recipe { position: relative; min-block-size: ${rem(ROWS.recipe)}; }
 .mlab-share { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
 .mlab-recipe textarea { display: block; inline-size: 100%; margin-block: 0.5rem; font-family: var(--font-code); font-size: var(--size-step--2); }
 
-/* One column with room: the actions in two rows, the traits five to a row. */
 @container (inline-size >= ${M.at}rem) {
   .is-lab .mlab-foot { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "walk note measure" "from from from"; grid-template-rows: ${actionRows(M)}; min-block-size: ${rem(actionsSlot(M))}; }
   .mlab-last { min-block-size: ${rem(endSlot(M))}; }
   .mlab-readout { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .mlab-terrain { grid-column-start: auto; }
 }
-/* Two columns: the step buttons and the stage's slot beside the map, the actions beside the step's text. */
 @container (inline-size >= ${W.at}rem) {
   .mlab-fit { --mlab-map: ${MAP_WIDE}; grid-template-columns: ${ROWS.map * 100}cqi minmax(0, 1fr); grid-template-areas: "pipe pipe" "view ctl" "view stage"; grid-template-rows: minmax(${rem(ROWS.strip)}, auto) minmax(${rem(W.transport)}, auto) minmax(${rem(stageSlot(W))}, 1fr); }
   .mlab-fit.has-demos { --mlab-map: ${MAP_WIDE}; grid-template-areas: "demos demos" "pipe pipe" "view ctl" "view stage"; grid-template-rows: minmax(${rem(DEMOS_ROW)}, auto) minmax(${rem(ROWS.strip)}, auto) minmax(${rem(W.transport)}, auto) minmax(${rem(stageSlot(W))}, 1fr); }
@@ -839,8 +712,6 @@ style.textContent = `
   .mlab-last { min-block-size: ${rem(endSlot(W))}; }
 }
 
-/* Closed: the fallback's last step, box for box (the site's .step: its picture, its label, its text), so the
-   swap moves nothing. The button lies over the map and takes no room of its own. */
 .mlab-open { display: none; }
 .mlab.is-closed, .is-closed :is(.mlab-fit, .mlab-view, .mlab-map, .mlab-mid, .mlab-says) { display: block; min-block-size: 0; block-size: auto; }
 .is-closed .mlab-view { position: relative; inline-size: min(100%, 480px); }

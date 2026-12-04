@@ -1,6 +1,3 @@
-// What the page's generator and the bundle's build share: the measurement data, the core's
-// command line, the names the page gives things, every value the page states from our own runs,
-// and the step figures.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,14 +14,12 @@ export const faith = Object.fromEntries(json('lab/data/faithfulness.json').demos
 export const faithTally = json('lab/data/faithfulness.json').tally;
 /** What the talk's own code does where reading it leaves that open, counted over the same seeds (faithfulness/, `checks`). */
 export const checks = json('faithfulness/talk-checks.json');
-/** The talk's own code measured over the same seeds, a summary per demo and trait as in traits.json (faithfulness/, `measure`). */
 const talkTraits = json('faithfulness/talk-traits.json');
 /** Our lock stage measured over the same seeds: its two own recipes and the pipelines in lab/recipes/lock/ (`map-lab lock`). */
 export const lock = json('lab/data/lock.json');
 export const DEMOS = Object.fromEntries(traits.demos.map((d) => [d.id, d]));
-export const N = traits.seeds.to - traits.seeds.from; // seeds measured a demo
+export const N = traits.seeds.to - traits.seeds.from;
 
-// ---------------------------------------------------------------- the core's command line
 let built = false;
 /** Runs `map-lab` (lab/cli), building it first with the repo's pinned toolchain. */
 export function cli(...args) {
@@ -51,7 +46,6 @@ export function build(recipe, seed = recipe.seed) {
   return cache.get(key);
 }
 
-// ---------------------------------------------------------------- the page's names
 export const GROUPS = [
   { title: 'Generators', kind: 'Generator', stages: ['rooms', 'bsp', 'cellular', 'drunkard', 'dla', 'voronoi', 'noise'] },
   { title: 'Shaping and combining', kind: 'Shaping', stages: ['dla-erode', 'combine', 'prefab'] },
@@ -101,7 +95,6 @@ export const LOCKED = {
 for (const l of Object.values(LOCKED)) {
   l.d = lock.demos.find((x) => x.id === l.id);
   if (!l.d) throw new Error(`lab/data/lock.json has no ${l.id}`);
-  /** Seeds on which the stage placed a door. */
   l.places = N - l.d.failingSeeds['door-no-place'].length;
 }
 /** A lock column's value as the page prints it: counts whole or to one place, shares and ratios to two. */
@@ -112,7 +105,6 @@ for (const [id, o] of Object.entries(OWN)) {
   SHORT[id] = o.label;
 }
 const ownRows = new Map();
-/** One of our own recipes measured over the same seeds as the demos, by the core's command line. */
 function ownTraits(id) {
   if (!ownRows.has(id)) ownRows.set(id, cli('traits', OWN[id].file, '--seeds', `${traits.seeds.from}..${traits.seeds.to}`).trim().split('\n').map((l) => JSON.parse(l)));
   return ownRows.get(id);
@@ -155,7 +147,6 @@ export function failuresOf(d) {
   return Object.entries(f).filter(([k, seeds]) => !(k === 'guard-hit' && JSON.stringify(seeds) === JSON.stringify(f['prefab-no-place'])));
 }
 
-// ---------------------------------------------------------------- every value the page states from our own runs
 /** The text of a value an {% own-run %} names, from the data files. Throws on a name it doesn't know. */
 export function value(name) {
   const [who, what, which] = name.split('.');
@@ -165,25 +156,20 @@ export function value(name) {
   if (d && what === 'fails') return String((d.failingSeeds[which] ?? []).length);
   if (d && what === 'talkfails') return String(Math.round(faith[d.id].failureRates[which][1] * faith[d.id].seeds[1]));
   if (d && what === 'unfinished') return String(faith[d.id].unfinished[which === 'talk' ? 1 : 0]);
-  // c18.astar.longer: the seeds on which the talk's own code drew an A* route longer than the shortest walk on its map.
   if (d && what === 'astar' && Number.isInteger(faith[d.id].astarVsShortest?.[which])) return String(faith[d.id].astarVsShortest[which]);
   if (d && d.summary[what] && which in d.summary[what]) return fmt(d.summary[what][which], which === 'n' || which === 'nulls' ? 'n' : what);
   if (d && what === 'faith' && faith[d.id].traits[which]) return faith[d.id].traits[which].ours[0].toFixed(3);
   if (d && what === 'talk' && faith[d.id].traits[which]) return faith[d.id].traits[which].talk[0].toFixed(3);
-  // talk.c21.crossedGray is a count from the talk's own code; talk.c05.dugNothing/particles is one count as a share of another.
   if (who === 'talk' && checks[what]) {
     const [a, b] = (which ?? '').split('/').map((k) => checks[what][k]);
     if (Number.isInteger(a) && b === undefined) return a.toLocaleString('en-US');
     if (Number.isInteger(a) && Number.isInteger(b)) return `${((100 * a) / b).toFixed((100 * a) / b < 10 ? 1 : 0)}%`;
   }
-  // talk.c02.rooms.median is a trait of the talk's own code over the seeds, as c02.rooms.median is of ours.
   if (who === 'talk') {
     const [, , trait, stat] = name.split('.');
     const s = talkTraits.demos.find((x) => short(x.id) === what)?.summary[trait];
     if (s && stat in s) return fmt(s[stat], stat === 'n' || stat === 'nulls' ? 'n' : trait);
   }
-  // lock.c18.places is the seeds on which our lock stage placed a door; lock.anywhere.behind those with the key behind
-  // it; lock.rooms.door_at.median a column of lab/data/lock.json over the seeds.
   if (who === 'lock' && LOCKED[what]) {
     const l = LOCKED[what], [, , column, stat] = name.split('.');
     if (column === 'places' && !stat) return String(l.places);
@@ -197,7 +183,6 @@ export function value(name) {
   throw new Error(`no value named ${name}`);
 }
 
-// ---------------------------------------------------------------- colors: the site's tokens, mixed as the module mixes them
 export const tokens = json('page/tokens.json');
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -216,7 +201,6 @@ function fromOklab([L, a, b]) {
   return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s]
     .map((v) => Math.round(255 * Math.min(1, Math.max(0, toGamma(v)))));
 }
-/** CSS's color-mix(in oklab, a pct%, b). */
 const mix = (a, pct, b) => fromOklab(oklab(a).map((v, i) => (v * pct) / 100 + (oklab(b)[i] * (100 - pct)) / 100));
 /** How strongly a step's new tiles are tinted: the module's NEW_TINT, which the build checks this against. */
 export const NEW_TINT = 0.6;
@@ -232,10 +216,8 @@ export function palette(theme) {
   };
 }
 
-// ---------------------------------------------------------------- step figures
-export const SCALE_PX = 6; // pixels a tile: drawn larger than a step shows, since a figure is never scaled up
+export const SCALE_PX = 6;
 
-/** A PNG of 8-bit RGB pixels, or of RGBA with `channels` 4. */
 function png(width, height, pixels, channels = 3) {
   const chunk = (type, data) => {
     const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
@@ -265,30 +247,24 @@ export function figure(b, at, theme) {
     const x0 = (cell % w) * S, y0 = Math.floor(cell / w) * S;
     for (let y = y0 + inset; y < y0 + S - inset; y++) for (let x = x0 + inset; x < x0 + S - inset; x++) rgb.set(color, (y * w * S + x) * 3);
   };
-  // A noise field is drawn as brightness only where the map hasn't made terrain of it, as the module draws it.
   const base = (cell) => (f.field?.length && grid[cell] < 2 ? P.field[Math.round((f.field[cell] / 255) * 32)] : P.tiles[grid[cell]]);
   for (let cell = 0; cell < w * h; cell++) fill(cell, base(cell));
   for (const [cell, m] of f.marks ?? []) {
     const color = m >= 32 ? P.groups[(m - 32) % P.groups.length] : P.marks[m];
-    // What a step has just made is tinted, not covered: source-over in sRGB, as a canvas blends.
     fill(cell, m === 1 ? color.map((v, i) => Math.round(v * NEW_TINT + base(cell)[i] * (1 - NEW_TINT))) : color);
   }
   if (at === frames.length - 1 && b.start) {
-    // The finished level: its path, start and exit, as the module draws them on the last step.
     const rows = b.tiles;
     for (let cell = 0; cell < w * h; cell++) if (rows[Math.floor(cell / w)][cell % w] === '*') fill(cell, P.marks[6], Math.round((2 * S) / 8));
     fill(b.start[1] * w + b.start[0], P.marks[4]);
     if (b.exit) fill(b.exit[1] * w + b.exit[0], P.marks[5]);
-    // A locked door and its key, as the module draws them.
     if (b.door) fill(b.door[1] * w + b.door[0], P.marks[12]);
     if (b.key) fill(b.key[1] * w + b.key[0], P.marks[13], Math.round((2 * S) / 8));
   }
   return png(w * S, h * S, rgb);
 }
 
-/** The digits a diagram prints on a tile, 3 by 5, a row a string. */
 const DIGITS = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001', '111100111001111', '111100111101111', '111001001001001', '111101111101111', '111101111001111'];
-/** How a diagram's `key` may draw a tile that carries a number. */
 const NUMBERED = ['floor', 'wall', 'route', 'hot', 'point', 'count'];
 
 /** A rule's diagram: a few tiles drawn large from rows of characters, for one theme.
@@ -301,7 +277,7 @@ const NUMBERED = ['floor', 'wall', 'route', 'hot', 'point', 'count'];
  *  The marks differ in size and shape as well as color, so they read without color. */
 export function diagram(rows, theme, key = {}) {
   const P = palette(theme), T = 24, w = rows[0].length, h = rows.length;
-  const line = P.tiles[4]; // between tiles: the muted wall tone
+  const line = P.tiles[4];
   const px = Buffer.alloc(w * T * h * T * 4);
   const fill = (x, y, color, inset = 0) => {
     for (let py = y * T + inset; py < (y + 1) * T - inset; py++) for (let qx = x * T + inset; qx < (x + 1) * T - inset; qx++) px.set([...color, 255], (py * w * T + qx) * 4);
@@ -348,7 +324,6 @@ export function pickFrames(frames, among, limit, mid = 0) {
     if (!first.has(frames[i].note)) first.set(frames[i].note, i);
     last.set(frames[i].note, i);
   }
-  // A kind's first step and the run's last always stay.
   const must = new Set([...first.values(), among.at(-1)]);
   const keep = [...new Set([...must, ...last.values()])].sort((a, b) => a - b);
   while (keep.length > limit) {
@@ -368,8 +343,6 @@ export function pickFrames(frames, among, limit, mid = 0) {
 
 /** A recipe as the page links it: #recipe= and its JSON, base64url-encoded, as the module reads it. */
 export function recipeLink(recipe, seed = recipe.seed) {
-  // The seed goes last, so links to one pipeline on different seeds share all but their ends, and
-  // the map's size is left to the core's default when it is the default.
   const size = recipe.width === 80 && recipe.height === 50 ? {} : { width: recipe.width, height: recipe.height };
   const r = { format: 'map-lab-recipe/1', ...size, pipeline: recipe.pipeline, seed };
   return `#recipe=${Buffer.from(JSON.stringify(r)).toString('base64url')}`;

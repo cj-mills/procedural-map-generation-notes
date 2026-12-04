@@ -1,15 +1,3 @@
-// Regenerates the map lab's measurement data from the core:
-//
-//   lab/data/traits.json         every demo recipe over seeds 0..200 (`map-lab measure`)
-//   lab/data/faithfulness.json   that against the talk's own code over the same seeds
-//                                (`map-lab compare`, reading faithfulness/talk-traits.json)
-//   lab/data/lock.json           the lock stage, which is our own, on its two own recipes and
-//                                the pipelines in recipes/lock/, over seeds 0..200 (`map-lab lock`)
-//
-//   node lab/measure.mjs [--check]    --check: regenerate into lab/target/ and fail if any
-//                                     file differs from the committed one
-//
-// faithfulness/talk-traits.json itself needs a checkout of the talk's code; see faithfulness/README.md.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,7 +16,6 @@ run(['lock', ...dir('recipes/own', (f) => f.startsWith('locked-door')), ...dir('
 if (check) {
   let bad = 0;
   for (const f of ['traits.json', 'faithfulness.json', 'lock.json']) {
-    // The compare file names its inputs by path; only that line may differ between the two places.
     const norm = (s) => s.replace(/"ours": "[^"]*"/, '"ours": ""');
     const same = norm(readFileSync(join(outDir, f), 'utf8')) === norm(readFileSync(join(here, 'data', f), 'utf8'));
     console.log(`${same ? 'ok  ' : 'FAIL'} lab/data/${f} ${same ? 'regenerates byte for byte' : 'differs from a fresh run: run node lab/measure.mjs and commit it'}`);

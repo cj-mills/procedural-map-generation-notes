@@ -1,8 +1,3 @@
-//! A small JSON reader for recipes, written by hand: serde_json alone took the size spike's
-//! WebAssembly module from 27,899 to 67,805 bytes gzipped (eb49c96, `spike/wasm-size/sizes.json`).
-//! Numbers are kept as their text, so the recipe converts each one exactly once, the same way
-//! on every platform.
-
 pub enum Json<'a> {
     Null,
     Bool(bool),

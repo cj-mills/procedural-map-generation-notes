@@ -1,13 +1,3 @@
-//! Fractal simplex noise as the talk uses it: the library's `SimplexFractal` with fractional
-//! Brownian motion (`c10-perlin/src/main.rs:11-34`), thresholded into water, grass and mountain
-//! (`c11-overworld/src/main.rs:28-47`), zoomed (`c12-noisezoom/src/main.rs:31-91`), or two noises
-//! blended as the zoom deepens (`c13-double-noise/src/main.rs:31-164`).
-//!
-//! Our own implementation of 2D simplex noise as FastNoise defines it, the library behind the
-//! talk's `FastNoise` (bracket-noise 0.8.2, MIT): its twelve gradients, its `70 ×` scale and its
-//! fractal bounding, which sums one more octave than it samples. Only `+ − × ÷`, comparisons and
-//! integer casts, so the same field natively and in WebAssembly.
-
 use crate::grid::*;
 use crate::record::*;
 use crate::recipe::Stage;
@@ -105,7 +95,6 @@ impl Fbm {
     }
 }
 
-/// The talk's thresholds: below zero is water, below a half grass, the rest mountain.
 fn terrain(n: f32) -> u8 {
     if n < 0.0 {
         WATER
@@ -116,7 +105,6 @@ fn terrain(n: f32) -> u8 {
     }
 }
 
-/// One byte a cell for the step-through: the talk's color driver, 0 to 1, scaled to 0 to 255.
 fn byte(v: f32) -> u8 {
     let v = if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v };
     (v * 255.0 + 0.5) as u8
@@ -136,9 +124,6 @@ pub fn zoom_scales() -> Vec<f32> {
 
 pub fn noise(c: &mut Ctx, s: &Stage) {
     let (mode, octaves, gain, lacunarity, frequency) = (s.pick(0), s.int(1), s.num(2), s.num(3), s.num(4));
-    // Every noise stage of a recipe uses the same noise, from the recipe's seed, as each of the
-    // talk's demos fixes one seed for its noise (`c10-perlin/src/main.rs:13`); the second noise of
-    // `double` has its own (`c13-double-noise/src/main.rs:31`).
     let first = Fbm::new(c.seed ^ 0x6E6F_6973_6531, octaves, gain, lacunarity, frequency);
     let (w, h) = (c.g.w, c.g.h);
     let cells = (w * h) as usize;
@@ -151,19 +136,16 @@ pub fn noise(c: &mut Ctx, s: &Stage) {
         }
     };
     match mode {
-        // height: a grayscale height map, (noise + 1) / 2 (`c10-perlin/src/main.rs:21-26`).
         1 => {
             sample(&mut field, &|x, y| (first.get(x / 50.0, y / 25.0) + 1.0) / 2.0);
             c.g.t.iter_mut().for_each(|t| *t = FLOOR);
             let bytes = if c.rec.on { field.iter().map(|&v| byte(v)).collect() } else { Vec::new() };
             c.rec.frame_with_field(&c.g, Note::NoiseMap, 0, Vec::new(), bytes);
         }
-        // overworld: one map from the noise (`c11-overworld/src/main.rs:28-47`).
         0 => {
             sample(&mut field, &|x, y| first.get(x / 100.0, y / 50.0));
             show(c, &field, Note::NoiseMap, 0);
         }
-        // zoom and double: the map redrawn as the sampling scale shrinks.
         _ => {
             let second = (mode == 3).then(|| {
                 Fbm::new(c.seed ^ 0x6E6F_6973_6532, octaves / 2, gain / 2.0, lacunarity + 1.0, frequency * 4.0)

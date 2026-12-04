@@ -1,6 +1,3 @@
-//! The generators: each starts a new, solid map and carves it. Line references are to the talk's
-//! code at thebracket/roguelike-celebration-2020 `604e5b5a`; the code here is our own.
-
 use crate::grid::*;
 use crate::record::*;
 use crate::recipe::Stage;
@@ -37,18 +34,18 @@ fn group(n: usize) -> u8 {
     GROUP + (n % 200) as u8
 }
 
-/// Sort the rooms by their left edge and join each to the one before it (`c01-rooms/src/main.rs:56-79`).
-fn sort_and_join(c: &mut Ctx, mut placed: Vec<(Rect, usize)>) {
-    // A stable sort, as the talk's `sort_by` is: rooms with the same left edge keep their order.
-    // Insertion sort, since there are few rooms and the library's stable sort costs about 3 KB
-    // of WebAssembly.
-    for i in 1..placed.len() {
+fn stable_insertion_sort_by_left_edge(rooms: &mut [(Rect, usize)]) {
+    for i in 1..rooms.len() {
         let mut j = i;
-        while j > 0 && placed[j - 1].0.x1 > placed[j].0.x1 {
-            placed.swap(j - 1, j);
+        while j > 0 && rooms[j - 1].0.x1 > rooms[j].0.x1 {
+            rooms.swap(j - 1, j);
             j -= 1;
         }
     }
+}
+
+fn sort_and_join(c: &mut Ctx, mut placed: Vec<(Rect, usize)>) {
+    stable_insertion_sort_by_left_edge(&mut placed);
     if c.rec.on {
         let marks = placed.iter().flat_map(|(r, n)| marks_of(&c.g, r.cells(), group(*n))).collect();
         c.rec.frame(&c.g, Note::RoomSort, placed.len() as i32, marks);
@@ -99,7 +96,6 @@ pub fn bsp(c: &mut Ctx, s: &Stage) {
     sort_and_join(c, placed);
 }
 
-/// Append the four quarters of `r` (`c02-bsprooms/src/main.rs:86-112`).
 fn quarter(rects: &mut Vec<Rect>, r: Rect) {
     let hw = (r.width() / 2).max(1);
     let hh = (r.height() / 2).max(1);
@@ -109,7 +105,6 @@ fn quarter(rects: &mut Vec<Rect>, r: Rect) {
     rects.push(Rect::sized(r.x1 + hw, r.y1 + hh, hw, hh));
 }
 
-/// A room of at least 4 by 4 near the rectangle's top-left corner (`c02-bsprooms/src/main.rs:122-136`).
 fn sub_rect(c: &mut Ctx, r: Rect) -> Rect {
     let rw = (c.rng.die(r.width().min(10)) - 1).max(3) + 1;
     let rh = (c.rng.die(r.height().min(10)) - 1).max(3) + 1;
@@ -118,7 +113,6 @@ fn sub_rect(c: &mut Ctx, r: Rect) -> Rect {
     Rect { x1: x, y1: y, x2: x + rw, y2: y + rh }
 }
 
-/// The room grown by two stays off the map's outer ring and touches no floor (`c02-bsprooms/src/main.rs:138-174`).
 fn fits(g: &Grid, room: Rect) -> bool {
     room.grown(2).cells().all(|(x, y)| x >= 1 && y >= 1 && x <= g.w - 2 && y <= g.h - 2 && g.get(x, y) == WALL)
 }
@@ -177,7 +171,6 @@ pub fn drunkard(c: &mut Ctx, s: &Stage) {
     }
 }
 
-/// One digger: step, then dig, until it leaves the map or has taken `lifetime + 1` steps.
 fn stagger(c: &mut Ctx, (mut x, mut y): (i32, i32), lifetime: i32) -> Vec<u32> {
     const STEPS: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
     let mut dug = Vec::new();
@@ -201,8 +194,6 @@ fn stagger(c: &mut Ctx, (mut x, mut y): (i32, i32), lifetime: i32) -> Vec<u32> {
     dug
 }
 
-/// The cap on random-walk steps for one particle. The talk's loops have none; a particle that
-/// hits it is a failure of the seed, recorded, rather than a page that hangs.
 const WALK_CAP: u32 = 10_000_000;
 
 /// Diffusion-limited aggregation from a small cross at the center: particles from random points
@@ -257,8 +248,6 @@ pub fn dla(c: &mut Ctx, s: &Stage) {
     }
 }
 
-/// One random step that stays two tiles inside the left and top edges, one inside the right and
-/// bottom (`c05-dla/src/main.rs:57-79`).
 fn clamped_step(c: &mut Ctx, (mut x, mut y): (i32, i32)) -> (i32, i32) {
     match c.rng.die(4) {
         1 if x > 2 => x -= 1,
@@ -365,8 +354,6 @@ pub fn voronoi(c: &mut Ctx, s: &Stage) {
     c.rec.frame(&c.g, if roads { Note::VoronoiRoads } else { Note::VoronoiWalls }, n as i32, Vec::new());
 }
 
-/// The nearest seed, the first on a tie. Straight-line distance is compared squared, which
-/// orders the same as the talk's square root.
 fn nearest_seed((x, y): (i32, i32), seeds: &[(i32, i32)], metric: u8) -> usize {
     let mut best = (0, i64::MAX);
     for (i, &(sx, sy)) in seeds.iter().enumerate() {

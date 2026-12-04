@@ -1,6 +1,3 @@
-//! The measured traits of a finished map, and the failures read from them. One definition, used
-//! for our maps and for the talk's own maps in the faithfulness check (`faithfulness/`).
-
 use crate::analyze::{distances, shortest_path};
 use crate::grid::*;
 
@@ -67,7 +64,17 @@ pub fn summary(values: &[f64]) -> Option<[f64; SUMMARY]> {
     let mean = values.iter().sum::<f64>() / n;
     let sd = if values.len() > 1 { (values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / (n - 1.0)).sqrt() } else { 0.0 };
     let mut s = values.to_vec();
-    // Shell sort: the library's sort costs kilobytes of WebAssembly, and this is a few hundred values.
+    shell_sort(&mut s);
+    let q = |p: f64| {
+        let h = p * (s.len() - 1) as f64;
+        let lo = h as usize;
+        let hi = (lo + 1).min(s.len() - 1);
+        s[lo] + (h - lo as f64) * (s[hi] - s[lo])
+    };
+    Some([n, mean, sd, s[0], q(0.1), q(0.5), q(0.9), s[s.len() - 1]])
+}
+
+fn shell_sort(s: &mut [f64]) {
     let mut gap = s.len() / 2;
     while gap > 0 {
         for i in gap..s.len() {
@@ -79,13 +86,6 @@ pub fn summary(values: &[f64]) -> Option<[f64; SUMMARY]> {
         }
         gap /= 2;
     }
-    let q = |p: f64| {
-        let h = p * (s.len() - 1) as f64;
-        let lo = h as usize;
-        let hi = (lo + 1).min(s.len() - 1);
-        s[lo] + (h - lo as f64) * (s[hi] - s[lo])
-    };
-    Some([n, mean, sd, s[0], q(0.1), q(0.5), q(0.9), s[s.len() - 1]])
 }
 
 /// How many numbers a seed's row has in `crate::measure`: its values, then its failure bits.
@@ -224,6 +224,8 @@ pub const FEW_ROOMS: u32 = 1 << 7;
 /// Set by the lock stage as it runs.
 pub const DOOR_NO_PLACE: u32 = 1 << 8;
 pub const KEY_BEHIND_DOOR: u32 = 1 << 9;
+/// The index in `FAILURES` of the first failure read from a finished map's traits.
+pub const FIRST_TRAIT_FAILURE: usize = DISCONNECTED.trailing_zeros() as usize;
 pub const FAILURES: [(&str, &str); 10] = [
     ("prefab-no-place", "a prefab stage found no place for its prefab (the talk's loop would run forever)"),
     ("exit-unreachable", "the exit stage's exit can't be walked to from the start"),

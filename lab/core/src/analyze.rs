@@ -1,7 +1,3 @@
-//! Analysis and placement: reachability, culling, start and exit, the path between them, the hot
-//! path and the rooms on it. Distances are breadth-first over walkable tiles in four directions,
-//! as the talk's Dijkstra maps are over its four exits (`backend/src/lib.rs:47-68`).
-
 use crate::grid::*;
 use crate::record::*;
 use crate::recipe::Stage;
@@ -86,7 +82,6 @@ pub fn start(c: &mut Ctx, s: &Stage) {
     c.rec.frame(&c.g, Note::StartDesired, 0, marks_of(&c.g, [want], TARGET));
     c.rec.frame(&c.g, Note::StartPlaced, 0, vec![pack(at, START)]);
     c.start = Some(at);
-    // `refresh`, which runs after this stage, measures the distances from it.
 }
 
 /// After a stage that changes the map or the start (`lib::run_stages`): the distances from the
@@ -200,7 +195,6 @@ pub fn hot_rooms(c: &mut Ctx, _s: &Stage) {
 pub fn chokepoints(g: &Grid, from: usize, to: usize) -> Vec<usize> {
     let n = g.len();
     const NONE: usize = usize::MAX;
-    // `seen[i]` is when the search first reached tile `i`, from 1; 0 is not reached.
     let mut seen = vec![0u32; n];
     let mut low = vec![0u32; n];
     let mut parent = vec![NONE; n];
@@ -293,7 +287,6 @@ fn place_lock(c: &mut Ctx, route: &[usize], anywhere: bool) -> Option<()> {
             door = i;
         }
     }
-    // Every way from the start to the exit passes the door, so the route does, `d[door]` steps in.
     let mut first = d[door] as usize;
     while cut[route[first - 1]] {
         first -= 1;
@@ -308,7 +301,6 @@ fn place_lock(c: &mut Ctx, route: &[usize], anywhere: bool) -> Option<()> {
         at += 1;
     }
     let door = route[if cut[route[at]] { at } else { first }];
-    // The start's side: what the start reaches with the door closed.
     let was = c.g.t[door];
     c.g.t[door] = WALL;
     let side = distances(&c.g, &[from]);
@@ -339,7 +331,6 @@ fn place_lock(c: &mut Ctx, route: &[usize], anywhere: bool) -> Option<()> {
         marks.extend(cuts.iter().map(|&i| pack(i, POINT)));
         marks.extend(ends);
         c.rec.frame(&c.g, Note::LockChokepoints, cuts.len() as i32, marks);
-        // What the closed door cuts off.
         let far = (0..c.g.len()).filter(|&i| d[i] >= 0 && side[i] < 0 && i != door).map(|i| pack(i, UNREACHABLE));
         let mut marks: Vec<u32> = far.clone().collect();
         marks.push(pack(door, DOOR));
