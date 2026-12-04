@@ -1,19 +1,3 @@
-//! `map-lab`: the map lab's core on the command line, for agents and for the build.
-//!
-//!   map-lab build <recipe.json> [--seed N] [--json] [--path] [--frames]
-//!   map-lab walk <recipe.json> [--seed N] [--moves LRUD...] [--json]
-//!   map-lab traits <recipe.json> [--seeds FROM..TO]
-//!   map-lab measure <recipe.json>... [--seeds FROM..TO] [--out FILE]
-//!   map-lab compare <ours.json> <theirs.json> [--out FILE]
-//!   map-lab hashes <recipe.json>... [--seeds FROM..TO]
-//!   map-lab lock <recipe.json>... [--seeds FROM..TO] [--out FILE]
-//!   map-lab schema
-//!   map-lab stages
-//!
-//! A recipe file is JSON (`map-lab schema` prints its schema; `map-lab stages` prints the same
-//! stages and parameters as the table the page's controls read). Output is plain text or JSON
-//! on standard output; errors go to standard error with a non-zero exit.
-
 mod compare;
 mod docs;
 mod schema;
@@ -62,7 +46,6 @@ fn usage() -> ! {
     exit(2)
 }
 
-/// Positional arguments, and the value of each `--flag value` / presence of each `--flag`.
 struct Args {
     files: Vec<String>,
     flags: Vec<(String, Option<String>)>,
@@ -115,7 +98,6 @@ pub fn load(path: &str) -> Result<(String, Recipe), String> {
     Ok((text, r))
 }
 
-/// The id of a recipe file: its name without `.json`.
 fn id_of(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
     name.strip_suffix(".json").unwrap_or(name).to_string()
@@ -187,8 +169,6 @@ fn cmd_build(a: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Walk a recipe's level by a list of moves and print what the walker knows: the map as far as
-/// they have seen it, then the walk's numbers. A move the level refuses is counted, not taken.
 fn cmd_walk(a: &[String]) -> Result<(), String> {
     let a = parse_args(a, &["seed", "moves"])?;
     let [file] = a.files.as_slice() else { return Err("walk takes one recipe file".into()) };
@@ -205,7 +185,6 @@ fn cmd_walk(a: &[String]) -> Result<(), String> {
             refused += 1;
         }
     }
-    // What the walker knows: unseen tiles blank, the exit and unfound caches only once seen.
     let mut chars: Vec<u8> = b.tiles.iter().zip(&w.seen).map(|(&t, &s)| if s == UNSEEN { b' ' } else { GLYPHS[t as usize] }).collect();
     for (&c, &found) in w.caches.iter().zip(&w.found) {
         if !found && w.seen[c] != UNSEEN {
@@ -215,7 +194,6 @@ fn cmd_walk(a: &[String]) -> Result<(), String> {
     if let Some(e) = b.exit.filter(|&e| w.seen[e] != UNSEEN) {
         chars[e] = b'>';
     }
-    // The door while it is locked, and the key until it is taken, once seen.
     if !w.has_key {
         for (i, glyph) in [(b.door, b'+'), (b.key, b'k')] {
             if let Some(i) = i.filter(|&i| w.seen[i] != UNSEEN) {
@@ -271,8 +249,6 @@ fn cmd_walk(a: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// The map as text rows; `@` the start, `>` the exit, `&` each cache, `+` the locked door and `k` its key, `*` the path with
-/// `--path`.
 fn render(b: &Build, with_path: bool) -> Vec<String> {
     let mut chars: Vec<u8> = b.tiles.iter().map(|&t| GLYPHS[t as usize]).collect();
     if with_path {
@@ -434,9 +410,6 @@ fn cmd_hashes(a: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// What a lock stage does to each recipe's level over many seeds, as a data file of its own:
-/// per-seed values (`level::lock_values`, `report::LOCK_COLUMNS`), their summaries and the
-/// seeds failing the stage's two criteria.
 fn cmd_lock(a: &[String]) -> Result<(), String> {
     let a = parse_args(a, &["seeds", "out"])?;
     if a.files.is_empty() {

@@ -1,5 +1,3 @@
-//! The map: a grid of tiles, and rectangles with the talk's conventions.
-
 /// Tile values. In the talk's code `#` is open and `.` is solid (`backend/src/lib.rs:47-68`);
 /// here every tile is named for what it is.
 pub const WALL: u8 = 0;

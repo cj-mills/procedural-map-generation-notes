@@ -1,10 +1,3 @@
-//! The step-through: frames recorded as a pipeline runs, so the page can show each step.
-//!
-//! A frame is a note (what the step did, as a key the page has text for), an argument (a room
-//! number, an iteration), the tiles that changed since the previous frame, and marks: cells to
-//! draw highlighted on this frame only (the newest addition, a rejected candidate, the path).
-//! Noise stages also keep the field each frame shows, one byte a cell.
-
 use crate::grid::Grid;
 
 /// Marks. Below `GROUP` each is one kind of highlight; `GROUP + n` is group `n` (a room in the
@@ -65,7 +58,6 @@ impl Recorder {
             return;
         }
         if self.last.len() != g.t.len() {
-            // The first frame, or a new grid size: every cell counts as changed from wall.
             self.last = vec![u8::MAX; g.t.len()];
         }
         let mut changes = Vec::new();

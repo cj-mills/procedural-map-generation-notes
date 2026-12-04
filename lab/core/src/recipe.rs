@@ -1,15 +1,3 @@
-//! A recipe is a pipeline plus a seed: everything needed to build one map exactly.
-//!
-//! ```json
-//! { "format": "map-lab-recipe/1", "seed": 7, "width": 80, "height": 50,
-//!   "pipeline": [ { "stage": "cellular", "wall_percent": 55, "iterations": 10 },
-//!                 { "stage": "cull" }, { "stage": "start", "at": "left" } ] }
-//! ```
-//!
-//! `STAGES` is the one owner of what a recipe may say: the parser reads it, the stages read
-//! their parameters by its order, `stage_table` gives it to the page's controls, and the CLI
-//! writes the published JSON Schema from it.
-
 use crate::json::{self, Json};
 
 pub const FORMAT: &str = "map-lab-recipe/1";
@@ -39,6 +27,7 @@ pub struct ParamSpec {
 }
 
 pub struct StageSpec {
+    pub kind: Kind,
     pub name: &'static str,
     pub params: &'static [ParamSpec],
     /// "talk" first: the talk's version. Labeled variants, each with its own source and a
@@ -77,34 +66,38 @@ const fn pick(name: &'static str, options: &'static [&'static str]) -> ParamSpec
     ParamSpec { name, kind: Param::Pick(options) }
 }
 const TALK: &[&str] = &["talk"];
-/// A stage the talk describes and has no code for: the rule is our own.
 const OURS: &[&str] = &["ours"];
 
 /// In `Kind` order. Each default is the talk's own value.
 pub const STAGES: &[StageSpec] = &[
     StageSpec {
+        kind: Kind::Rooms,
         name: "rooms",
         params: &[int("attempts", 1, 500, 20), int("min_size", 1, 30, 2), int("max_size", 1, 30, 9)],
         variants: TALK,
     },
-    StageSpec { name: "bsp", params: &[int("attempts", 1, 5000, 240)], variants: TALK },
+    StageSpec { kind: Kind::Bsp, name: "bsp", params: &[int("attempts", 1, 5000, 240)], variants: TALK },
     StageSpec {
+        kind: Kind::Cellular,
         name: "cellular",
         params: &[int("wall_percent", 0, 100, 55), int("iterations", 0, 100, 10)],
         variants: TALK,
     },
     StageSpec {
+        kind: Kind::Drunkard,
         name: "drunkard",
         params: &[int("lifetime", 1, 100_000, 200), int("floor_divisor", 1, 20, 3)],
         variants: TALK,
     },
     StageSpec {
+        kind: Kind::Dla,
         name: "dla",
         params: &[pick("mode", &["walk", "attractor", "symmetric"]), int("floor_divisor", 1, 20, 3)],
         variants: TALK,
     },
-    StageSpec { name: "dla-erode", params: &[int("iterations", 0, 100_000, 500)], variants: TALK },
+    StageSpec { kind: Kind::DlaErode, name: "dla-erode", params: &[int("iterations", 0, 100_000, 500)], variants: TALK },
     StageSpec {
+        kind: Kind::Voronoi,
         name: "voronoi",
         params: &[
             int("seeds", 1, 200, 16),
@@ -114,6 +107,7 @@ pub const STAGES: &[StageSpec] = &[
         variants: TALK,
     },
     StageSpec {
+        kind: Kind::Noise,
         name: "noise",
         params: &[
             pick("mode", &["overworld", "height", "zoom", "double"]),
@@ -125,22 +119,32 @@ pub const STAGES: &[StageSpec] = &[
         variants: TALK,
     },
     StageSpec {
+        kind: Kind::Combine,
         name: "combine",
         params: &[pick("join", &["halves"]), ParamSpec { name: "inputs", kind: Param::Inputs(2) }],
         variants: TALK,
     },
     StageSpec {
+        kind: Kind::Prefab,
         name: "prefab",
         params: &[pick("shape", &["vault", "spine"]), pick("place", &["room", "open-area", "center"])],
         variants: TALK,
     },
-    StageSpec { name: "cull", params: &[pick("from", &["center"]), pick("mode", &["remove", "mark"])], variants: TALK },
-    StageSpec { name: "start", params: &[pick("at", &["left", "center"])], variants: TALK },
-    StageSpec { name: "exit", params: &[pick("at", &["right", "farthest"])], variants: TALK },
-    StageSpec { name: "hot-path", params: &[int("radius", 1, 1000, HOT_RADIUS), int("cull", 0, 1000, 0)], variants: TALK },
-    StageSpec { name: "hot-rooms", params: &[], variants: TALK },
-    StageSpec { name: "lock", params: &[pick("key", &["before-door", "anywhere"])], variants: OURS },
+    StageSpec { kind: Kind::Cull, name: "cull", params: &[pick("from", &["center"]), pick("mode", &["remove", "mark"])], variants: TALK },
+    StageSpec { kind: Kind::Start, name: "start", params: &[pick("at", &["left", "center"])], variants: TALK },
+    StageSpec { kind: Kind::Exit, name: "exit", params: &[pick("at", &["right", "farthest"])], variants: TALK },
+    StageSpec { kind: Kind::HotPath, name: "hot-path", params: &[int("radius", 1, 1000, HOT_RADIUS), int("cull", 0, 1000, 0)], variants: TALK },
+    StageSpec { kind: Kind::HotRooms, name: "hot-rooms", params: &[], variants: TALK },
+    StageSpec { kind: Kind::Lock, name: "lock", params: &[pick("key", &["before-door", "anywhere"])], variants: OURS },
 ];
+
+const _: () = {
+    let mut i = 0;
+    while i < STAGES.len() {
+        assert!(STAGES[i].kind as usize == i);
+        i += 1;
+    }
+};
 
 pub enum Val {
     Int(i64),
@@ -316,10 +320,8 @@ fn stage(v: &Json, at: &str) -> Result<Stage, RecipeError> {
         Some(_) => return Err(RecipeError { msg: "expected a stage name", at: path("stage") }),
         None => return Err(RecipeError { msg: "each stage needs \"stage\"", at: at.into() }),
     };
-    let kind = STAGES.iter().position(|s| s.name == name).ok_or(RecipeError { msg: "unknown stage", at: path("stage") })?;
-    let spec = &STAGES[kind];
-    // `KINDS` lists `Kind` in `STAGES` order.
-    let kind = KINDS[kind];
+    let spec = STAGES.iter().find(|s| s.name == name).ok_or(RecipeError { msg: "unknown stage", at: path("stage") })?;
+    let kind = spec.kind;
     let mut variant = 0u8;
     let mut vals: Vec<Option<Val>> = spec.params.iter().map(|_| None).collect();
     for (k, v) in fields {
@@ -383,7 +385,6 @@ impl Kind {
     }
 }
 
-/// Stages that read what an earlier stage placed must come after it in the same pipeline.
 fn check_order(stages: &[Stage], at: &str) -> Result<(), RecipeError> {
     let (mut rooms, mut start, mut exit, mut lock) = (false, false, false, false);
     for (n, s) in stages.iter().enumerate() {
@@ -410,7 +411,6 @@ fn check_order(stages: &[Stage], at: &str) -> Result<(), RecipeError> {
             Kind::HotPath if !exit => Some("hot-path needs an exit stage before it"),
             Kind::Lock if !exit => Some("lock needs an exit stage before it"),
             Kind::Lock if lock => Some("a map takes one lock stage: this is a second"),
-            // The door and key belong to the finished map: nothing after them may change it.
             Kind::Start | Kind::Exit if lock => Some(AFTER_LOCK),
             _ if lock && s.changes_map() => Some(AFTER_LOCK),
             Kind::Lock => {
@@ -437,25 +437,6 @@ fn check_order(stages: &[Stage], at: &str) -> Result<(), RecipeError> {
 }
 
 const AFTER_LOCK: &str = "this stage changes the map, the start or the exit: it must come before the lock stage";
-
-const KINDS: [Kind; 16] = [
-    Kind::Rooms,
-    Kind::Bsp,
-    Kind::Cellular,
-    Kind::Drunkard,
-    Kind::Dla,
-    Kind::DlaErode,
-    Kind::Voronoi,
-    Kind::Noise,
-    Kind::Combine,
-    Kind::Prefab,
-    Kind::Cull,
-    Kind::Start,
-    Kind::Exit,
-    Kind::HotPath,
-    Kind::HotRooms,
-    Kind::Lock,
-];
 
 fn choose(v: &Json, options: &[&str], at: &str) -> Result<u8, RecipeError> {
     match v {
@@ -484,8 +465,6 @@ fn whole(v: &Json, min: i64, max: i64, at: &str) -> Result<i64, RecipeError> {
     Ok(n)
 }
 
-/// A decimal as mantissa / 10^k: one correctly rounded division, so the same `f32` everywhere,
-/// and the same one Rust gives the talk's literals (`0.005` here is the talk's `0.005`).
 fn decimal(v: &Json, min: f32, max: f32, at: &str) -> Result<f32, RecipeError> {
     let Json::Num(s) = v else { return Err(err("expected a number", at)) };
     let (neg, body) = match s.strip_prefix('-') {
@@ -577,7 +556,7 @@ pub fn stage_table() -> String {
         s.push_str("{\"name\":");
         quote(&mut s, st.name);
         key(&mut s, "generator");
-        s.push_str(if KINDS[n].is_generator() { "true" } else { "false" });
+        s.push_str(if st.kind.is_generator() { "true" } else { "false" });
         key(&mut s, "variants");
         quotes(&mut s, st.variants);
         key(&mut s, "params");
@@ -625,7 +604,6 @@ pub fn stage_table() -> String {
     s
 }
 
-/// Names in `STAGES` are plain ASCII: nothing to escape.
 fn quote(s: &mut String, v: &str) {
     s.push('"');
     s.push_str(v);

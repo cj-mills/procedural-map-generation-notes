@@ -1,11 +1,3 @@
-//! The map lab's generator core: every technique of Herbert Wolverson's talk *Procedural Map
-//! Generation Techniques* (Roguelike Celebration 2020), as stages of a pipeline. A pipeline plus
-//! a seed is a recipe (`recipe`); building one gives the same map on every platform, natively
-//! and as WebAssembly, tile for tile.
-//!
-//! The talk's code (thebracket/roguelike-celebration-2020 at `604e5b5a`) is cited by file and
-//! line beside each stage; none of it is copied.
-
 pub mod analyze;
 pub mod generate;
 pub mod grid;

@@ -1,10 +1,3 @@
-//! The level a finished map makes for the walk: its start, its exit and the caches. The caches
-//! are placed here, by one rule, so a recipe gives the same level in the page, on the command
-//! line and in an engine.
-//!
-//! The talk suggests hiding bonus things in the rooms off the hot path (at 22:51 in the
-//! recording) and gives no code for it. This rule is our own.
-
 use crate::analyze::{chokepoints, distances, shortest_path};
 use crate::grid::*;
 use crate::recipe::{Kind, Recipe, Stage};
@@ -34,7 +27,6 @@ pub fn caches(b: &Build) -> Vec<usize> {
     }
     let g = b.grid();
     let hot = distances(&g, &b.path);
-    // Walking distance from the nearest thing to keep away from: the path, then the caches.
     let mut away = hot.clone();
     let mut least = b.hot_radius;
     let from_key = b.key.map(|k| distances(&g, &[k]));
@@ -78,7 +70,6 @@ pub const LOCK_VALUES: usize = 7;
 pub fn lock_values(b: &Build) -> Option<[f64; LOCK_VALUES]> {
     let (start, exit) = (b.start?, b.exit?);
     let g = b.grid();
-    // The route on the finished map, which the lock stage read (`analyze::refresh`).
     let route = &b.path;
     if route.is_empty() {
         return None;
@@ -112,7 +103,6 @@ pub fn not_a_level(b: &Build) -> Option<&'static str> {
         (Some(s), Some(e)) if s == e => "the start and the exit are the same tile",
         (Some(_), Some(_)) if b.path.is_empty() => "the start can't reach the exit",
         (Some(_), Some(_)) => return None,
-        // A stage that found no floor is the reason, if it is why the start or exit is missing.
         _ if b.stage_failures & NO_FLOOR != 0 => "the map has no floor to stand on",
         (None, _) => "the map has no start",
         (_, None) => "the map has no exit",

@@ -13,13 +13,13 @@
     "gzipped": 1764
   },
   "wasm": {
-    "bytes": 93594,
-    "gzipped": 40968
+    "bytes": 93481,
+    "gzipped": 40882
   },
   "glue": {
     "bytes": 17077,
     "gzipped": 3144
   },
-  "totalGzipped": 44112,
-  "headroom": 7088
+  "totalGzipped": 44026,
+  "headroom": 7174
 }

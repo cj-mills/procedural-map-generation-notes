@@ -1,5 +1,3 @@
-//! Shaping and combining: two maps joined, and prefabs stamped into a map.
-
 use crate::grid::*;
 use crate::record::*;
 use crate::recipe::Stage;
@@ -10,7 +8,6 @@ use crate::{run_sub, Ctx, GUARD_HIT, PREFAB_NO_PLACE};
 pub fn combine(c: &mut Ctx, s: &Stage) {
     let inputs = s.inputs(1);
     let mut maps = Vec::new();
-    // An input's stages record their own frames; the combine's own frames stay the combine's.
     let mine = c.rec.stage;
     for (n, p) in inputs.iter().enumerate() {
         c.rec.stage = mine;
@@ -30,8 +27,6 @@ pub fn combine(c: &mut Ctx, s: &Stage) {
     c.rec.frame(&c.g, Note::CombineHalves, 0, Vec::new());
 }
 
-/// The vault: treasure ringed by traps inside a one-tile margin left as it was, 6 by 5 as in the
-/// talk's "definitely not a trap" (`c14-not-a-trap/src/main.rs:149-155`). Generated, not copied.
 const VAULT_W: i32 = 6;
 const VAULT_H: i32 = 5;
 fn vault(x: i32, y: i32) -> Option<u8> {
@@ -44,9 +39,6 @@ fn vault(x: i32, y: i32) -> Option<u8> {
     }
 }
 
-/// The spine: our own 11-wide prefab standing in for the talk's (`c09-combination/src/main.rs:116-133`,
-/// whose layout we don't copy), stamped down the middle where two maps meet. A hall between two
-/// walls with a doorway every twelve rows, pillars down its middle, open margins on both sides.
 const SPINE_W: i32 = 11;
 fn spine(x: i32, y: i32, h: i32) -> u8 {
     if y == 0 || y == h - 1 {
@@ -80,13 +72,10 @@ pub fn prefab(c: &mut Ctx, s: &Stage) {
         (0..VAULT_H).flat_map(move |y| (0..VAULT_W).map(move |x| (bx + x, by + y))).filter(move |&(x, y)| vault(x - bx, y - by).is_some())
     };
     if c.rec.on {
-        // The prefab on its own first, as the talk shows it (`c14-not-a-trap/src/main.rs:81-102`).
         let (bx, by) = (w / 2 - VAULT_W / 2, h / 2 - VAULT_H / 2);
         c.rec.frame(&c.g, Note::PrefabShow, 0, marks_of(&c.g, vault_cells(bx, by), POINT));
     }
     let base = match place {
-        // In a random room that has space for it, at the room's center (`c14-not-a-trap/src/main.rs:104-124`).
-        // The talk's loop runs forever when no room is big enough; here that is a failure.
         0 => {
             let big = |r: &Rect| r.width() > 5 && r.height() > 5;
             if !c.rooms.iter().any(big) {
@@ -102,7 +91,6 @@ pub fn prefab(c: &mut Ctx, s: &Stage) {
                 }
             }
         }
-        // Anywhere it fits on open floor, by trying random spots (`c15-still-not-a-trap/src/main.rs:41-67`).
         1 => {
             let mut found = None;
             for _ in 0..PLACE_CAP {
@@ -130,5 +118,4 @@ pub fn prefab(c: &mut Ctx, s: &Stage) {
     c.rec.frame(&c.g, Note::PrefabPlaced, 0, marks_of(&c.g, vault_cells(bx, by), NEW));
 }
 
-/// Random spots tried for a prefab before the seed counts as failed. The talk's loop has no cap.
 const PLACE_CAP: u32 = 100_000;

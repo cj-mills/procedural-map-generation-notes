@@ -1,21 +1,3 @@
-// Checks the WebAssembly build (lab/target/web/, from measure-size.mjs) against the native
-// build, over every recipe in lab/recipes/, lab/recipes/own/ and lab/recipes/lock/ and a range
-// of seeds:
-//
-//   - each map, tile for tile: the same tiles hash and the same number of frames as
-//     `map-lab hashes` prints, and frames that replay to the final map;
-//   - each level: the same caches, the same locked door and key, and the same walk (`Lab.step`
-//     against `map-lab walk`) along the shortest walk that finishes it and, with a door, along
-//     the route the door refuses: the route, what the walker has seen, the caches found, the key;
-//   - each seed's measured traits and failures from `Lab.measure`, taken in two slices, against
-//     `map-lab traits`;
-//   - with --data, `Lab.summary` over seeds 0..200 against the committed lab/data/traits.json,
-//     for the talk's demos: the page's "Measure over 200 seeds" gives the data file's numbers;
-//     and the lock stage's two failures against lab/data/lock.json;
-//   - the stage table against `map-lab stages`;
-//   - a bad recipe throws with where it is wrong.
-//
-//   node lab/check-wasm.mjs [seeds] [--data]     default 20 seeds per recipe, 0..20
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -59,7 +41,6 @@ for (const file of recipes) {
   for (let seed = 0; seed < seeds; seed++) {
     const lab = new glue.Lab(JSON.stringify({ ...recipe, seed }));
     const got = `${lab.tiles_hash()} ${lab.frame_count()} ${lab.caches().join(',') || '-'} ${lab.door() < 0 ? '-' : `${lab.door()},${lab.key()}`}`;
-    // Replaying every frame's changes from an all-wall start must give the final tiles.
     const tiles = new Uint8Array(lab.width() * lab.height()).fill(255);
     for (let i = 0; i < lab.frame_count(); i++) for (const c of lab.frame_changes(i)) tiles[c >>> 8] = c & 0xff;
     const final = lab.tiles();
@@ -68,11 +49,6 @@ for (const file of recipes) {
     maps++;
     if (got !== want || !replayed) fail(`${id} seed ${seed}: wasm ${got}, native ${want}${replayed ? '' : ', frames do not replay to the final map'}`);
 
-    // The walk: along the shortest walk that finishes the level, which with a locked door goes
-    // by way of the key: once with its first move made twice, so its second may be refused, and
-    // once as it is, which must finish. One more move comes after the exit, which always is
-    // refused. A level with a door is also walked straight along its route, where the door
-    // refuses a walker who has no key.
     const path = lab.path();
     const finish = lab.finish();
     if (!lab.walk()) {
@@ -97,7 +73,6 @@ for (const file of recipes) {
     lab.free();
   }
 
-  // The batch: two slices give the same rows as the command line, seed by seed.
   const lab = new glue.Lab(JSON.stringify(recipe));
   const first = Math.floor(seeds / 3);
   if (lab.measure(first) !== first || lab.measure(seeds - first) !== seeds) fail(`${id}: measure did not count its seeds`);
@@ -113,7 +88,6 @@ for (const file of recipes) {
 }
 
 if (withData) {
-  // "Measure over 200 seeds" in the page against the published data, rounded as the file is.
   const data = JSON.parse(readFileSync(join(here, 'data', 'traits.json'), 'utf8'));
   const columns = Object.keys(data.columns);
   const round = (x) => Math.round(x * 1e6) / 1e6;
@@ -122,7 +96,6 @@ if (withData) {
     const lab = new glue.Lab(JSON.stringify(demo.recipe));
     lab.measure(data.seeds.from);
     const total = data.seeds.to - data.seeds.from;
-    // The data file's seeds start at 0, so the rows before `from` are none.
     if (data.seeds.from !== 0) throw new Error('the data file no longer starts at seed 0');
     lab.measure(total);
     const s = lab.summary();
@@ -139,7 +112,6 @@ if (withData) {
     lab.free();
   }
   console.log(`${data.demos.length} demos measured over seeds ${data.seeds.from}..${data.seeds.to} give the data file's summaries and failing-seed counts (${Math.round(performance.now() - t0)} ms in Node)`);
-  // The lock stage's two failures, counted by the page's measure, against its own data file.
   const lock = JSON.parse(readFileSync(join(here, 'data', 'lock.json'), 'utf8'));
   for (const demo of lock.demos) {
     const lab = new glue.Lab(JSON.stringify(demo.recipe));

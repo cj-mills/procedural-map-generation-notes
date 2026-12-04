@@ -1,9 +1,5 @@
-//! What each stage and parameter does, for the published schema. Kept out of the core so the
-//! WebAssembly module doesn't carry it; a test checks it covers the core's `STAGES` exactly.
-
 pub const RECIPE: &str = "A map lab recipe: a pipeline of stages plus a seed. Building it gives the same map on every platform, tile for tile.";
 
-/// (stage, what it does, the talk's demo it comes from)
 pub const STAGES: &[(&str, &str, &str)] = &[
     ("rooms", "Generator. Random rectangular rooms, each kept if it doesn't touch an earlier one, then sorted left to right and joined in that order by L-shaped corridors.", "c01-rooms"),
     ("bsp", "Generator. Rooms placed inside ever-smaller quarters of the map: each attempt picks a rectangle from a growing list, tries a room near its corner, and on success adds that rectangle's four quarters to the list. Then sorted and joined like rooms.", "c02-bsprooms"),
@@ -23,7 +19,6 @@ pub const STAGES: &[(&str, &str, &str)] = &[
     ("lock", "Placement, our own rule: the talk describes a locked door and its key (slide 31) and has no code for them. The door goes on the route where closing one tile cuts the exit off from the start: of those tiles, the one nearest the route's middle, moved to the doorway of its passage, its first tile with wall on two sides, or its first tile if none has. The key goes before the door. A map with no such tile gets neither.", "none: described on the talk's slide 31, without code"),
 ];
 
-/// (stage, parameter, what it does)
 pub const PARAMS: &[(&str, &str, &str)] = &[
     ("rooms", "attempts", "Rooms tried; each one that overlaps an earlier room (touching counts) is discarded."),
     ("rooms", "min_size", "Smallest room side, in the talk's rectangle units: a side of n covers n + 1 tiles."),

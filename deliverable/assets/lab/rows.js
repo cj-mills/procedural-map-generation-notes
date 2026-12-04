@@ -1,39 +1,20 @@
-// The open lab's rows, and the room its page reserves for it.
-//
-// Open, the lab's height is fixed by its layout: the map follows the width, and every other row
-// has a set height in rem (the lab's type is fluid with the window, so a row is sized for its
-// content at the type's largest). The module's CSS is written from ROWS, and RESERVE is their
-// sum: the length page/gen.mjs writes on the head lab's tag, which the site holds the figure's
-// live area to from the first paint (the site's spec, Interactives, "A reserve"). One owner, so
-// the tag and the layout can't drift apart; the site's build checks the two against each other
-// at 16 window sizes.
-//
-// The build folds this file into the module (build.mjs), so the page loads one file.
-
 /** Row heights and gaps in rem. A layout's `at` is the root's width, in rem, where it starts. */
 export const ROWS = {
-  gap: 0.75, // between the lab's parts
-  fitGap: 0.5, // between the rows of the drawing and its controls
-  legend: 1.75, // the legend's line, with the space above it
-  strip: 3.75, // the pipeline: a chip's two lines, and room for a scrollbar under them
-  control: 2, // one of a stage's controls
+  gap: 0.75,
+  fitGap: 0.5,
+  legend: 1.75,
+  strip: 3.75,
+  control: 2,
   controlGap: 0.25,
-  action: 2.25, // a row of the actions: the walk, measuring, the demo to start from
+  action: 2.25,
   actionGap: 0.5,
-  trait: 3.125, // a trait's label, its value and its scale
+  trait: 3.125,
   traitGap: 0.5,
-  recipe: 2.25, // the recipe's summary line
-  // One column. The step buttons in a row; a stage's title, on up to two lines, beside its
-  // buttons, then its controls in three rows (five go two to a row); the actions in three rows;
-  // the traits three to a row, over two lines on what fails.
+  recipe: 2.25,
   narrow: { transport: 2.25, head: 2.25, controls: 3, actions: 3, traits: 3, fails: 2.625 },
-  // One column with room: as above, with the actions in two rows and the traits five to a row.
   mid: { at: 30, transport: 2.25, head: 2.25, controls: 3, actions: 2, traits: 2, fails: 2.625 },
-  // Two columns. Beside the map: the step buttons in two rows, a stage's title over its buttons,
-  // and five controls in five rows. The step's text beside the actions' three rows. The traits
-  // five to a row, over one line on what fails.
   wide: { at: 44, transport: 4.75, head: 4, controls: 5, actions: 3, traits: 2, fails: 1.5 },
-  map: 0.66, // two columns: the map's share of the width
+  map: 0.66,
 };
 
 const r = (n) => `${+n.toFixed(4)}rem`;
@@ -44,8 +25,6 @@ export const actionsSlot = (layout) => layout.actions * (ROWS.action + ROWS.acti
 /** The last part's slot in a layout: every trait the core reports, what fails, and the recipe's line. */
 export const endSlot = (layout) => layout.traits * (ROWS.trait + ROWS.traitGap) + layout.fails + ROWS.traitGap + ROWS.recipe;
 
-// The map is 80 by 50 tiles on a canvas of 640 by 400 px that is never drawn larger, inside a
-// 1 px border: its height is 62.5% of its width, less the border's share.
 const MAP_ASPECT = 0.625, MAP_MOST = '402px', BORDER = '0.75px';
 /** The map's height in one column, before the window has its say. */
 export const MAP_NARROW = `min(${MAP_ASPECT * 100}cqi + ${BORDER}, ${MAP_MOST})`;
@@ -74,11 +53,7 @@ export const mapSlotNarrow = (extra = 0) => {
  *  the stage's slot beside them, whichever is taller. */
 export const WIDE_SIDE = ROWS.wide.transport + ROWS.fitGap + stageSlot(ROWS.wide);
 
-/** `clamp()` picks a layout as it picks the map's size above: `from` while the root is `at` rem
- *  wide or wider, `below` while it is narrower. `below` is the taller of the two at every width
- *  where it is the one picked, which is all `clamp()` needs. */
 const pick = (from, at, below) => `clamp(${from}, (${at}rem - 100cqi) * 9999, ${below})`;
-// One column: the map's slot, the step's text's, and what the layout's other rows come to.
 const rest = (layout) => r(fitRestNarrow() + actionsSlot(layout) + endSlot(layout) + 3 * ROWS.gap);
 const oneColumn = `${mapSlotNarrow()} + ${SAYS_NARROW} + ${pick(rest(ROWS.mid), ROWS.mid.at, rest(ROWS.narrow))}`;
 const twoColumns = `max(${MAP_WIDE} + ${r(ROWS.legend)}, ${r(WIDE_SIDE)}) + ${r(ROWS.strip + ROWS.fitGap + actionsSlot(ROWS.wide) + endSlot(ROWS.wide) + 2 * ROWS.gap)}`;

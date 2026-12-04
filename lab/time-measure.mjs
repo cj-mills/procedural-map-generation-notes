@@ -1,22 +1,3 @@
-// Times the page's "Measure over 200 seeds" (`Lab.measure`) in headless Chromium, with and
-// without the CPU slowdown the site's performance check applies (christianjmills
-// `tools/check-perf.ts`: a 4x slowdown through the DevTools protocol). For every recipe in
-// lab/recipes/ and lab/recipes/own/ it prints, at each slowdown:
-//
-//   - the first build with every frame kept (`new Lab`), which is what a mount waits for;
-//   - all 200 seeds in one call;
-//   - the longest of the 20 calls when the 200 seeds are taken ten at a time, which is how
-//     long the page is unresponsive if it measures in slices.
-//
-// It also prints how long the WebAssembly module takes to compile and start. Network
-// throttling is left out: nothing here is fetched after the module has loaded.
-//
-//   node lab/time-measure.mjs [--out FILE]     needs lab/target/web/ (node lab/measure-size.mjs)
-//
-// The browser is $CHROME, or Playwright's headless shell in ~/.cache/ms-playwright, or
-// google-chrome. It is driven over the DevTools protocol directly, so this repo still has no
-// dependencies. Times vary from run to run and machine to machine: they are a reading, not a
-// check, and nothing here fails on a slow one.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -105,7 +86,6 @@ try {
     return r.result.value;
   };
 
-  // Runs in the page. Each recipe is measured three times and the median kept.
   const inPage = async (recipes, SEEDS, SLICE) => {
     const t0 = performance.now();
     const glue = await import(`/map_lab_wasm.js?${Math.random()}`);

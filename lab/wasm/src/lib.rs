@@ -1,12 +1,3 @@
-//! The map lab core for the page, through wasm-bindgen. A `Lab` is one recipe built with every
-//! frame kept; the page steps through the frames and reads the result, the level's caches, and
-//! the recipe measured over many seeds. It also holds the walk through the level: the page
-//! sends each step and draws what comes back. `stage_table` is what the page's controls are
-//! made from.
-//!
-//! Packed values: a frame's changes and marks are `u32`s, cell index in the high 24 bits and
-//! tile or mark in the low 8 (`map_lab_core::record`). Cell index = y × width + x. -1 means none.
-
 use map_lab_core::record::{MARK_NAMES, NOTE_KEYS};
 use map_lab_core::traits::{self, FAILURES};
 use map_lab_core::recipe::{self, Recipe};
@@ -18,7 +9,6 @@ use wasm_bindgen::prelude::*;
 pub struct Lab {
     r: Recipe,
     b: Build,
-    /// `measure`'s rows so far.
     rows: Vec<f64>,
     walk: Option<Walk>,
 }

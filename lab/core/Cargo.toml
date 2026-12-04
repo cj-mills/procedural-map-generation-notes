@@ -9,6 +9,4 @@ publish.workspace = true
 [dependencies]
 
 [features]
-# JSON writing for the traits data file: the CLI and the faithfulness harness turn it on; the
-# WebAssembly build leaves it out.
 report = []

@@ -1,30 +1,17 @@
-//! `map-lab compare`: the faithfulness check's statistics. Two traits data files, ours and the
-//! talk's own code run natively over many seeds; for each demo and trait, the two distributions
-//! side by side and a two-sample Kolmogorov–Smirnov test. The random number generators differ,
-//! so maps differ seed by seed; a faithful version gives the same distributions.
-
 use crate::{parse_args, write_out};
 use map_lab_core::json::{self, Json};
 use map_lab_core::report::{num, string, Obj, COLUMNS};
-use map_lab_core::traits::FAILURES;
+use map_lab_core::traits::{FAILURES, FIRST_TRAIT_FAILURE};
 
-/// Below this p-value the two distributions count as different.
 pub const ALPHA: f64 = 0.01;
-
-/// Failures from this bit on are read from a finished map's traits (`traits::FAILURES`).
-const FIRST_TRAIT_FAILURE: usize = 4;
 
 struct Demo {
     id: String,
-    /// Per column, the non-null values over seeds.
     cols: Vec<Vec<f64>>,
     nulls: Vec<usize>,
     seeds: usize,
-    /// Seeds left out of the traits because a loop the talk leaves uncapped didn't finish.
     unfinished: usize,
-    /// Per failure, the seeds that had it.
     fails: Vec<usize>,
-    /// What the talk's file says of the demo beyond its rows, each value already JSON.
     extra: Vec<(String, String)>,
 }
 
@@ -50,8 +37,6 @@ fn read(path: &str) -> Result<Vec<Demo>, String> {
                 Some(Json::Arr(fs)) => fs.iter().filter_map(|f| if let Json::Str(s) = f { Some(s.as_str()) } else { None }).collect(),
                 _ => Vec::new(),
             };
-            // A seed whose run hit a loop the talk leaves uncapped has no finished map on the
-            // talk's side; its traits, and the failures read from them, are left out on both sides.
             let finished = !names.contains(&"guard-hit");
             for name in &names {
                 if let Some(b) = FAILURES.iter().position(|(n, _)| n == name) {
@@ -76,7 +61,6 @@ fn read(path: &str) -> Result<Vec<Demo>, String> {
         for (k, v) in d.iter() {
             match (k.as_str(), v) {
                 ("source" | "classification" | "differences", Json::Str(s)) => extra.push((k.clone(), string(s))),
-                // Counts the talk's harness made of its own runs, copied as they are.
                 ("astarVsShortest", Json::Obj(o)) => {
                     let mut out = Obj::new();
                     for (name, x) in o {
@@ -93,7 +77,6 @@ fn read(path: &str) -> Result<Vec<Demo>, String> {
     Ok(out)
 }
 
-/// The two-sample Kolmogorov–Smirnov statistic and its asymptotic p-value.
 pub fn ks(a: &[f64], b: &[f64]) -> (f64, f64) {
     let mut a = a.to_vec();
     let mut b = b.to_vec();
@@ -113,8 +96,6 @@ pub fn ks(a: &[f64], b: &[f64]) -> (f64, f64) {
     }
     let en = (n * m / (n + m)).sqrt();
     let lambda = (en + 0.12 + 0.11 / en) * d;
-    // The alternating series for Q_KS(lambda); it doesn't converge as lambda goes to 0, where
-    // Q_KS is 1 (Numerical Recipes returns 1 when it fails to converge).
     let mut p = 0.0;
     let mut sign = 1.0;
     for k in 1..=100 {
@@ -128,7 +109,6 @@ pub fn ks(a: &[f64], b: &[f64]) -> (f64, f64) {
     (d, 1.0)
 }
 
-/// The two-sided p-value of a two-proportion z-test (pooled), 1 when the rates are equal.
 pub fn two_proportions(x1: usize, n1: usize, x2: usize, n2: usize) -> f64 {
     let (p1, p2) = (x1 as f64 / n1 as f64, x2 as f64 / n2 as f64);
     let p = (x1 + x2) as f64 / (n1 + n2) as f64;
@@ -139,7 +119,6 @@ pub fn two_proportions(x1: usize, n1: usize, x2: usize, n2: usize) -> f64 {
     erfc((p1 - p2).abs() / se / std::f64::consts::SQRT_2).min(1.0)
 }
 
-/// The complementary error function (Numerical Recipes' Chebyshev fit, error below 1.2e-7).
 fn erfc(x: f64) -> f64 {
     let t = 1.0 / (1.0 + 0.5 * x.abs());
     let y = t * (-x * x - 1.26551223
@@ -256,7 +235,6 @@ mod tests {
     #[test]
     fn proportions() {
         assert_eq!(two_proportions(10, 100, 10, 100), 1.0);
-        // 50/100 against 30/100: z = 2.89, p = 0.0039.
         assert!((two_proportions(50, 100, 30, 100) - 0.0039).abs() < 2e-4);
         assert_eq!(two_proportions(0, 10, 0, 10), 1.0);
     }
